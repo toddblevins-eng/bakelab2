@@ -51,6 +51,7 @@ WHAT THE APP'S TERMS MEAN
 - Levain hydration is the hydration of the FINISHED levain (fresh feed and seed together). A recipe can name its own seed starter and that starter's hydration; if it does not, Thelma's is used.
 - True hydration counts the water in milk and egg, the water in butter (about 16%), and the water and flour inside the levain. Sugar and other dry inclusions add no water.
 - Scald flour is set as a percentage of total flour (10%, 20% or 30% are the quick options), with the liquid as a ratio to the scald flour (for example 2:1 for a yudane).
+- An inclusion set to "Scald" (toasted oats, seeds, bulgur) is soaked in the scald liquid first and added with the scald. It is not flour, so it never counts toward total flour or baker's percentages, and its soak liquid comes out of the recipe's water (total hydration does not change). The recipe context lists these under scald.soakedNotFlour.
 `;
 
 // ============================  HOUSE RULES (usually leave alone)  ============================

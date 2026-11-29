@@ -45,7 +45,7 @@ const SCHEMA = `{
   "notes": string,          // bake notes / what to expect
   "price": number,          // wholesale $ / loaf, 0 if unknown — NEVER invent a price, leave 0
   "scald": boolean, "scaldFlour": string, "scaldPct": number, "scaldHyd": number, "scaldLiquid": string, "scaldMethod": "cooked" | "poured",
-  "inclusions": [{ "name": string, "pct": number, "waterPct": number (optional), "when": "" | "autolyse" | "mix" | "fold1" | "fold2" | "fold3" }],  // % of total flour; "when" = when it goes in, "" = automatic
+  "inclusions": [{ "name": string, "pct": number, "waterPct": number (optional), "when": "" | "autolyse" | "mix" | "fold1" | "fold2" | "fold3" | "scald", "scaldLiq": number (optional) }],  // % of total flour (inclusions are never flour); "when" = when it goes in, "" = automatic; "scald" = soaked in hot liquid first (toasted oats, seeds, bulgur) and then added to the dough; scaldLiq = liquid it is soaked in as % of its own weight (default 100), taken out of the recipe's water, so do not add it to "water". For a soaked item alone set scald true, scaldPct 0 and scaldHyd 500
   "liquids": [{ "name": string, "pct": number, "factor": number, "when": "" | "autolyse" | "mix" | "fold1" | "fold2" | "fold3" }]  // pct = % of total flour; factor = % of that liquid's weight that is water (milk 88, egg 75, cream 60)
 }`;
 
@@ -76,7 +76,8 @@ Sugar in the levain: only set "levSugar" above 0 when the baker describes a swee
 // A scald that is switched on without real amounts would show up as a half-filled, error-flagged section in the form.
 // If Claude ever does that, switch it off and say so, instead of passing it through.
 const SCALD_NOTE = " Scald was left off because no amounts came back for it; use the Tangzhong preset in the form to add one.";
-const scaldBroken = (r) => !!r && r.scald === true && !((+r.scaldPct > 0) && (+r.scaldHyd > 0));
+const soaks = (r) => Array.isArray(r && r.inclusions) && r.inclusions.some((f) => f && f.when === "scald" && +f.pct > 0 && !(+f.scaldLiq === 0 && f.scaldLiq !== ""));
+const scaldBroken = (r) => !!r && r.scald === true && !((+r.scaldPct > 0) && (+r.scaldHyd > 0)) && !soaks(r);
 
 export const config = { maxDuration: 60 };
 
