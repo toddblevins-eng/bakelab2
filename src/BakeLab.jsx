@@ -20,7 +20,7 @@ const WHEN_LABEL = { autolyse: "Autolyse", mix: "Mix", fold1: "Fold 1", fold2: "
 const cleanWhen = (v) => (WHEN_VALUES.indexOf(v) !== -1 ? v : "");
 // An inclusion can also be "Scald": soaked in the scald liquid first (e.g. toasted oats). It is NOT flour, so it never counts toward total flour or baker's %.
 const cleanIncWhen = (v) => (v === "scald" ? "scald" : cleanWhen(v));
-const incScaldLiqPct = (f) => { const v = f ? f.scaldLiq : undefined; return (v !== undefined && v !== null && v !== "" && Number.isFinite(+v)) ? Math.max(0, +v) : 100; };
+const incScaldLiqPct = (f) => { const v = f ? f.scaldLiq : undefined; return (v !== undefined && v !== null && v !== "" && Number.isFinite(+v)) ? Math.max(0, +v) : 200; };
 
 // deep-copy a recipe with fresh ingredient ids (so slots never share refs)
 const DDT_DEFAULT_C = (76 - 32) * 5 / 9; // 76°F target dough temp, stored internally in °C
@@ -185,7 +185,7 @@ const computeRunCosts = ({ plan, types, builds, pantry, settings, refHyd, rental
     const t = types[b.ti]; if (!t) return;
     ingLines(t).forEach((l) => {
       const g = (b.weights[l.key] || 0) * scaldBufFor(t, l.key, false);
-      if (l.key.indexOf("fl_") === 0 || l.key.indexOf("in_") === 0 || l.key.indexOf("lq_") === 0 || l.key === "salt" || l.key === "scf" || l.key === "scl" || l.key === "lsg") addUse(b.ti, l.matchName || l.name, g);
+      if (l.key.indexOf("fl_") === 0 || l.key.indexOf("in_") === 0 || l.key.indexOf("lq_") === 0 || l.key === "salt" || l.key === "scf" || l.key === "scl" || l.key === "scx" || l.key === "lsg") addUse(b.ti, l.matchName || l.name, g);
     });
   });
   (builds || []).forEach((bd) => {
@@ -484,7 +484,8 @@ function ScaldEditor({ t, onPatch, buf }) {
               <option value="cooked">Cooked paste (tangzhong)</option><option value="poured">Poured boiling (yudane)</option>
             </select></label>
         </div>
-        {sc.on && <div className="sd-read" data-k="scaldRead">Scald = {sc.flourOn ? rd(sc.sf) + "% flour + " + rd(sc.Sf) + "% " + sc.liquidName.toLowerCase() : "no flour"}{sc.extras.length > 0 ? (sc.flourOn ? " + " : " · ") + joinAnd(sc.extras.map((x) => x.name + " (" + rd(x.pct) + "%) soaked in " + rd(x.liqPct) + "% " + sc.liquidName.toLowerCase())) : ""}. Main mix keeps {rd(sc.flourPct - (sc.flourOn ? sc.sf : 0))}% {sc.flourName} and {rd(sc.avail - sc.S)}% {sc.liquidName.toLowerCase()}. Total flour and hydration are unchanged{sc.extras.length > 0 ? "; " + joinAnd(sc.extras.map((x) => x.name)) + (sc.extras.length > 1 ? " are" : " is") + " not flour" : ""}.</div>}
+        {sc.on && <div className="sd-read" data-k="scaldRead">Scald = {sc.flourOn ? rd(sc.sf) + "% flour + " + rd(sc.Sf) + "% " + sc.liquidName.toLowerCase() : "no flour"}{sc.extras.length > 0 ? (sc.flourOn ? " + " : " · ") + joinAnd(sc.extras.map((x) => x.name + " (" + rd(x.pct) + "%) soaked in " + rd(x.liqPct) + "% " + sc.liquidName.toLowerCase())) : ""}. {sc.flourOn ? "Main mix keeps " + rd(sc.flourPct - sc.sf) + "% " + sc.flourName + " and " + rd(sc.avail - sc.S) + "% " + sc.liquidName.toLowerCase() + ". Total flour and hydration are unchanged." : "The recipe keeps all " + rd(sc.avail) + "% " + sc.liquidName.toLowerCase() + " for the dough."}{sc.extras.length > 0 ? " The soak liquid is on top of that (the soaked items keep it), and " + joinAnd(sc.extras.map((x) => x.name)) + (sc.extras.length > 1 ? " are" : " is") + " not flour." : ""}</div>}
+        {!sc.flourOn && sc.extras.length > 0 && <div className="sd-warn" data-k="scaldhint">Scald flour is 0%, so the ratio and method above only apply to flour. Each soaked item has its own “% liquid” in the inclusions list.</div>}
         {buf && sc.on && (
           <label className="sc-buf sd-buf" data-k="scaldbufplan">
             <input type="checkbox" data-f="scaldBufPlan" checked={!!buf.on} onChange={buf.onToggle} />
@@ -553,7 +554,7 @@ const isScaldLiquid = (t, l) => !!t && !!t.scald && !!t.scaldLiquid && normName(
 const defaultWhen = (kind, name, groupOf) => (kind === "liquid" ? "autolyse" : (groupOf(name) === "dry" ? "mix" : "fold2"));
 const placeLine = (t, l, groupOf, nF) => {
   const k = l.key;
-  if (k === "scf" || k === "scw" || k === "scl" || k === "scald") return { w: "scald", asked: "scald" };
+  if (k === "scf" || k === "scw" || k === "scl" || k === "scx" || k === "scald") return { w: "scald", asked: "scald" };
   if (k === "bassinage") return { w: "end", asked: "end" };
   if (k === "salt" || k === "levain") return { w: "mix", asked: "mix" };
   if (k.indexOf("fl_") === 0 || k === "water") return { w: "autolyse", asked: "autolyse" };
@@ -616,9 +617,9 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp }) 
   const slots = { scald: [], autolyse: [], mix: [], fold1: [], fold2: [], fold3: [], end: [] };
   const warns = [];
   lines.forEach((l) => {
-    const sk = scaldBufFor(t, l.key, true), isSc = sk > 1 || l.key === "scf" || l.key === "scw" || l.key === "scl" || !!sc.exKeys[l.key];
+    const sk = scaldBufFor(t, l.key, true), isSc = sk > 1 || l.key === "scf" || l.key === "scw" || l.key === "scl" || l.key === "scx" || !!sc.exKeys[l.key];
     const exI = sc.exKeys[l.key] ? sc.extras.find((x) => "in_" + x.id === l.key) : null;
-    const exLiqG = exI && sc.S > 0 ? ((sc.isWater ? b.weights.scw : b.weights.scl) || 0) * exI.liqPct / sc.S * sk : 0;
+    const exLiqG = exI && sc.E > 0 ? (b.weights.scx || 0) * exI.liqPct / sc.E * sk : 0;
     const subParts = [];
     if (l.sugarG) subParts.push("incl. " + fmtG(l.sugarG) + " g sugar");
     if (exI) subParts.push("soak in " + fmtG(exLiqG) + " g " + sc.liquidName.toLowerCase());
@@ -1331,13 +1332,13 @@ const scaldInfo = (t) => {
   const Sf = sf > 0 ? S : 0;
   // soaked extras (inclusions set to "Scald"): not flour. Their liquid is carved from the same liquid, after the scald flour's share.
   const exAll = (t.inclusions || []).filter((f) => f.when === "scald" && (+f.pct || 0) > 0).map((f) => ({ id: f.id, name: f.name, pct: +f.pct || 0, liq: incScaldLiqPct(f), want: (+f.pct || 0) * incScaldLiqPct(f) / 100 }));
-  const wantE = exAll.reduce((a, x) => a + x.want, 0), room = Math.max(0, avail - Sf), E = Math.min(wantE, room), fx = wantE > 0 ? E / wantE : 1;
-  if (wantE > room + 1e-9) warns.push("The soaked items need " + rd(wantE) + "% " + liquidName.toLowerCase() + " but only " + rd(room) + "% is left after the scald flour — their liquid is limited to that. Lower the soak % or the scald.");
-  const extras = exAll.map((x) => ({ ...x, liqPct: x.want * fx }));
+  // Soak liquid is ON TOP of the recipe's water: a soaked item keeps that water, so none of it reaches the dough. (Carving it out starved the dough.)
+  const E = exAll.reduce((a, x) => a + x.want, 0);
+  const extras = exAll.map((x) => ({ ...x, liqPct: x.want }));
   const exKeys = {}; if (E > 0) extras.forEach((x) => { exKeys["in_" + x.id] = true; });
   const flourOn = sf > 0 && Sf > 0, exOn = E > 0, on = flourOn || exOn;
   if (!on && !warns.length) warns.push("Set the scald flour % and the water ratio above 0, or soak an inclusion.");
-  return { enabled: true, on, flourOn, flourIdx, flourName, flourPct, sf, hyd, wantS, avail, S: Sf + E, Sf, E, extras: exOn ? extras : [], exKeys, liqIdx, isWater, liquidName, method: t.scaldMethod === "poured" ? "poured" : "cooked", warns };
+  return { enabled: true, on, flourOn, flourIdx, flourName, flourPct, sf, hyd, wantS, avail, S: Sf, Sf, E, extras: exOn ? extras : [], exKeys, liqIdx, isWater, liquidName, method: t.scaldMethod === "poured" ? "poured" : "cooked", warns };
 };
 
 // Water that inclusions bring to the dough and that counts toward true hydration. Butter is ~16% water; a "% water" typed on an inclusion overrides the guess.
@@ -1372,7 +1373,7 @@ const ingLines = (t) => {
   const L = [];
   t.flours.forEach((f, i) => L.push({ key: "fl_" + f.id, name: f.name, pct: Math.max(0, flourPctOf(t, i) - (sc.flourOn && i === sc.flourIdx ? sc.sf : 0)) }));
   if (sc.flourOn) L.push({ key: "scf", name: "Scald flour (" + sc.flourName + ")", matchName: sc.flourName, pct: sc.sf });
-  const wTot = Math.max(0, (+t.water || 0) - (sc.on && sc.isWater ? sc.S : 0)); // water that goes into the MAIN mix
+  const wTot = Math.max(0, (+t.water || 0) - (sc.flourOn && sc.isWater ? sc.S : 0)); // water that goes into the MAIN mix
   const bPct = t.bassinage ? Math.max(0, Math.min(50, +t.bassinagePct || 0)) : 0;
   if (bPct > 0) {
     const bW = wTot * bPct / 100;
@@ -1381,9 +1382,10 @@ const ingLines = (t) => {
   } else {
     L.push({ key: "water", name: "Water", pct: wTot });
   }
-  if (sc.on && sc.isWater) L.push({ key: "scw", name: "Scald water", pct: sc.S });
-  (t.liquids || []).forEach((l, i) => L.push({ key: "lq_" + l.id, name: l.name, pct: Math.max(0, (+l.pct || 0) - (sc.on && !sc.isWater && i === sc.liqIdx ? sc.S : 0)) }));
-  if (sc.on && !sc.isWater) L.push({ key: "scl", name: "Scald " + sc.liquidName, matchName: sc.liquidName, pct: sc.S });
+  if (sc.flourOn && sc.isWater) L.push({ key: "scw", name: "Scald water", pct: sc.S });
+  (t.liquids || []).forEach((l, i) => L.push({ key: "lq_" + l.id, name: l.name, pct: Math.max(0, (+l.pct || 0) - (sc.flourOn && !sc.isWater && i === sc.liqIdx ? sc.S : 0)) }));
+  if (sc.flourOn && !sc.isWater) L.push({ key: "scl", name: "Scald " + sc.liquidName, matchName: sc.liquidName, pct: sc.S });
+  if (sc.E > 0) L.push({ key: "scx", name: "Soak " + sc.liquidName.toLowerCase(), matchName: sc.liquidName, pct: sc.E });
   L.push({ key: "salt", name: "Salt", pct: +t.salt || 0 });
   L.push({ key: "levain", name: "Levain", pct: +t.levain || 0 });
   { const ls = levSugarPct(t); if (ls > 0) L.push({ key: "lsg", name: "Sugar (in levain)", matchName: levSugarName(t), pct: ls }); }
@@ -1394,18 +1396,18 @@ const ingLines = (t) => {
 const benchLines = (t, b) => ingLines(t).filter((l) => l.pct > 0 && l.key !== "lsg").map((l) => (l.key === "levain" && (b.weights.lsg || 0) > 0 ? { ...l, g: (b.weights.levain || 0) + b.weights.lsg, sugarG: b.weights.lsg } : { ...l, g: b.weights[l.key] }));
 // Scald buffer: cook a little extra so pot loss can't leave the dough short. The dough still takes the exact amount.
 const SCALD_BUF_DEFAULT = 5;
-const BUILD_ID = "2026-11-29 a"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-01 a"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
   const k = scaldBufFactor(t); if (k === 1) return 1;
-  if (key === "scf" || key === "scl" || (withWater && key === "scw")) return k;
+  if (key === "scf" || key === "scl" || key === "scx" || (withWater && key === "scw")) return k;
   return key.indexOf("in_") === 0 && scaldInfo(t).exKeys[key] ? k : 1;
 };
 // The scald as the baker handles it for one batch: what goes into the dough (flour + liquid, already prepped) and what to cook (that plus the buffer).
 const scaldAmounts = (t, b) => {
   const sc = scaldInfo(t); if (!sc.on) return null;
-  const fl = b.weights.scf || 0, lq = (sc.isWater ? b.weights.scw : b.weights.scl) || 0, k = scaldBufFactor(t);
+  const fl = b.weights.scf || 0, lq = ((sc.isWater ? b.weights.scw : b.weights.scl) || 0) + (b.weights.scx || 0), k = scaldBufFactor(t);
   const ex = sc.extras.map((x) => ({ name: x.name, g: b.weights["in_" + x.id] || 0, cookG: (b.weights["in_" + x.id] || 0) * k })).filter((x) => x.g > 0), exG = ex.reduce((a, x) => a + x.g, 0);
   return { sc, fl, lq, ex, exG, dough: fl + lq + exG, cookFl: fl * k, cookLq: lq * k, cookEx: exG * k, buf: k > 1 ? Math.round((k - 1) * 1000) / 10 : 0 };
 };
@@ -2187,7 +2189,7 @@ export default function App() {
     types.forEach((t, ti) => {
       const sc = scaldInfo(t); if (!sc.on) return;
       let fl = 0, lq = 0; const exg = {};
-      plan.list.forEach((b) => { if (b.ti === ti) { fl += b.weights.scf || 0; lq += (sc.isWater ? b.weights.scw : b.weights.scl) || 0; sc.extras.forEach((x) => { exg[x.id] = (exg[x.id] || 0) + (b.weights["in_" + x.id] || 0); }); } });
+      plan.list.forEach((b) => { if (b.ti === ti) { fl += b.weights.scf || 0; lq += ((sc.isWater ? b.weights.scw : b.weights.scl) || 0) + (b.weights.scx || 0); sc.extras.forEach((x) => { exg[x.id] = (exg[x.id] || 0) + (b.weights["in_" + x.id] || 0); }); } });
       const k = scaldBufFactor(t), ex = sc.extras.map((x) => ({ name: x.name, g: (exg[x.id] || 0) * k })).filter((x) => x.g > 0), exTot = ex.reduce((a, x) => a + x.g, 0) / k;
       if (fl > 0 || exTot > 0) out.push({ ti, name: t.name, flourOn: sc.flourOn, flourName: sc.flourName, fl: fl * k, ex, liquidName: sc.liquidName, lq: lq * k, method: sc.method, k, dough: fl + lq + exTot, on: !!t.scaldBuf, pct: t.scaldBufPct, pctFlour: +t.scaldPct || 0 });
     });
@@ -3762,7 +3764,7 @@ export default function App() {
                     <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => patchEditInc(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
                     <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => patchEditInc(idx, { waterPct: e.target.value === "" ? "" : Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
                     <span className="when-end">
-                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It comes out of the scald liquid (the recipe's total water does not change)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 100} onChange={(e) => patchEditInc(idx, { scaldLiq: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><em>% liquid</em></span>}
+                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => patchEditInc(idx, { scaldLiq: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><em>% liquid</em></span>}
                       <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} onChange={(v) => setEditingDraft((d) => (d ? applyIncWhen(d, idx, v) : d))} />
                       <button className="ing-x" onClick={() => removeEditInc(idx)}>×</button>
                     </span>
@@ -4185,7 +4187,7 @@ export default function App() {
                     <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => setIncPct(ti, idx, e.target.value)} /><em>%</em></div>
                     <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => setIncWater(ti, idx, e.target.value)} /><em>% water</em></div>
                     <span className="when-end">
-                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It comes out of the scald liquid (the recipe's total water does not change)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 100} onChange={(e) => setIncScaldLiq(ti, idx, e.target.value)} /><em>% liquid</em></span>}
+                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => setIncScaldLiq(ti, idx, e.target.value)} /><em>% liquid</em></span>}
                       <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} folds={Math.floor(+params.folds || 0)} onChange={(v) => setIncWhen(ti, idx, v)} />
                       <button className="ing-x" title="Remove inclusion" onClick={() => removeInc(ti, idx)}>×</button>
                     </span>
@@ -4645,7 +4647,7 @@ export default function App() {
                 const t = types[b.ti];
                 const sa = scaldAmounts(t, b);
                 // the scald is pre-made, so it is ONE ingredient at the bench: flour + liquid together
-                const cols = (() => { const L = benchLines(t, b); if (!sa) return L; const out = []; let put = false; L.forEach((l) => { if (l.key === "scf" || l.key === "scw" || l.key === "scl" || (sa.sc.exKeys[l.key])) { if (!put) { out.push({ key: "scald", name: "Scald", g: sa.dough, premade: true }); put = true; } } else out.push(l); }); return out; })();
+                const cols = (() => { const L = benchLines(t, b); if (!sa) return L; const out = []; let put = false; L.forEach((l) => { if (l.key === "scf" || l.key === "scw" || l.key === "scl" || l.key === "scx" || (sa.sc.exKeys[l.key])) { if (!put) { out.push({ key: "scald", name: "Scald", g: sa.dough, premade: true }); put = true; } } else out.push(l); }); return out; })();
                 const base = schedule[i] ? schedule[i].base : 0;
                 const mixStart = base + ((t && t.autolyse != null ? +t.autolyse : +params.autolyse) || 0);
                 const isA = activeBatch === i, isD = doneBatches.includes(i);
@@ -4666,7 +4668,7 @@ export default function App() {
                     })()}
                     {cols.map((l) => <div className="ing" key={l.key}><span className="nm">{l.name}</span><span className="g">{fmtG(l.g)} g{l.key === "water" && mixWaterTemp != null ? <em className="bl-watertemp"> · {showTemp(mixWaterTemp)}</em> : null}{l.sugarG ? <em className="bl-when" data-k="levsugartag"> · incl. {fmtG(l.sugarG)} g sugar</em> : null}{l.premade ? <em className="bl-when" data-k="scaldtag"> · pre-made</em> : null}{eggCount(l.name, l.g) ? <em className="bl-eggnote"> · {eggCount(l.name, l.g)}</em> : null}{(() => { const pl = placeLine(t, l, groupOf, Math.floor(+params.folds || 0)); return (/^fold/.test(pl.w) || pl.w === "end") ? <em className="bl-when" data-k="whentag"> · {pl.w === "end" ? "end of mix" : WHEN_LABEL[pl.w]}</em> : null; })()}</span></div>)}
                     <div className="ing tot"><span className="nm">Total flour</span><span className="g">{fmtG(b.totalFlour)} g</span></div>
-                    <div className="ing tot"><span className="nm">Total water</span><span className="g">{fmtG(b.totalWater)} g</span></div>
+                    <div className="ing tot"><span className="nm">Total water</span><span className="g">{fmtG(b.totalWater)} g{(b.weights.scx || 0) > 0 ? <em className="bl-when" data-k="soaknote"> · + {fmtG(b.weights.scx)} g soak</em> : null}</span></div>
                     <button className="bl-helpbtn" data-f="help" onClick={(e) => { e.stopPropagation(); setHelpOpen(i); }}>✦ Help{(helpChats[helpKey(plan, i)] || []).length ? " · " + (helpChats[helpKey(plan, i)] || []).length : ""}</button>
                     {isA && <button className="bl-donebtn" onClick={(e) => { e.stopPropagation(); completeAndNext(i); }}>Done — built ✓</button>}
                   </div>
