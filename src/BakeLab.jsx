@@ -46,51 +46,19 @@ const cloneRecipe = (r) => ({
 const blankRecipe = () => ({ name: "New recipe", loafWeight: 850, shape: "round", flours: [mk("Bread flour", 100)], water: 75, salt: 2, levain: 20, levHyd: 80, levInoc: 10, levRefInoc: 10, levBuildHrs: 5, levRefTemp: 24, levWhole: 0, levExpNote: "", levSugar: 0, levSugarName: "", levSeedHyd: "", levSeedName: "", ddt: DDT_DEFAULT_C, bakeTemp: 245, bakeMin: 45, steamMin: 20, autolyse: 45, calNote: "", bassinage: false, bassinagePct: 8, notes: "", price: 0, scald: false, scaldFlour: "", scaldPct: 10, scaldHyd: 500, scaldLiquid: "", scaldMethod: "cooked", inclusions: [], liquids: [] });
 
 // ---- Library recipes remember when they were last saved, and the version from before that save (one step back) ----
-const CORE_META = ["updatedAt", "updateKind", "prev", "prevAt", "log"];
+const CORE_META = ["updatedAt", "updateKind", "prev", "prevAt"];
 const coreContent = (r) => { const o = { ...r }; CORE_META.forEach((k) => { delete o[k]; }); return o; };
 const stripIds = (x) => (Array.isArray(x) ? x.map(stripIds) : (x && typeof x === "object" ? Object.fromEntries(Object.keys(x).filter((k) => k !== "id").sort().map((k) => [k, stripIds(x[k])])) : x));
 // "did anything change?" ignores row ids and the stamp itself; a legacy recipe is normalised the same way a save would
 const sameCoreContent = (a, b) => JSON.stringify(stripIds(cloneRecipe(coreContent(a)))) === JSON.stringify(stripIds(cloneRecipe(coreContent(b))));
 const stampCore = (old, next, kind) => {
   const now = new Date().toISOString();
-  if (!old) return { ...coreContent(next), id: next.id, updatedAt: now, updateKind: "created", log: [{ at: now, kind: "created", changes: ["Recipe created"] }] };
-  if (sameCoreContent(old, next)) return { ...coreContent(next), id: next.id, ...(old.updatedAt ? { updatedAt: old.updatedAt, updateKind: old.updateKind || "saved" } : {}), ...(old.prev ? { prev: old.prev, prevAt: old.prevAt || "" } : {}), ...(old.log ? { log: old.log } : {}) };
-  const entry = { at: now, kind: kind || "saved", changes: diffCore(old, next) };
-  return { ...coreContent(next), id: next.id, updatedAt: now, updateKind: kind || "saved", prev: coreContent(old), prevAt: old.updatedAt || "", log: [entry, ...(Array.isArray(old.log) ? old.log : (old.updatedAt && old.prev ? logEntries(old) : []))].slice(0, LOG_MAX) };
+  if (!old) return { ...coreContent(next), id: next.id, updatedAt: now, updateKind: "created" };
+  if (sameCoreContent(old, next)) return { ...coreContent(next), id: next.id, ...(old.updatedAt ? { updatedAt: old.updatedAt, updateKind: old.updateKind || "saved" } : {}), ...(old.prev ? { prev: old.prev, prevAt: old.prevAt || "" } : {}) };
+  return { ...coreContent(next), id: next.id, updatedAt: now, updateKind: kind || "saved", prev: coreContent(old), prevAt: old.updatedAt || "" };
 };
 // Revert = go back to the snapshot. It is deliberately one-way: the snapshot is consumed, so there is nothing further back. Bake notes are a log, so they stay.
-const revertCore = (cur) => {
-  if (!cur || !cur.prev) return cur;
-  const now = new Date().toISOString(), entry = { at: now, kind: "reverted", changes: ["Reverted to the version from " + (cur.prevAt ? fmtStamp(cur.prevAt) : "before the last save")].concat(diffCore(cur, cur.prev)) };
-  return { ...cur.prev, id: cur.id, notes: cur.notes ?? cur.prev.notes ?? "", updatedAt: now, updateKind: "reverted", log: [entry, ...logEntries(cur)].slice(0, LOG_MAX) };
-};
-// ---- Change log: a plain-English summary of what a save changed, kept per recipe (newest first, capped) ----
-const LOG_MAX = 30;
-const nz = (v) => { const n = Math.round((+v || 0) * 100) / 100; return String(n); };
-const DIFF_SCALARS = [["name", "Name", ""], ["loafWeight", "Loaf weight", " g"], ["water", "Water", "%"], ["salt", "Salt", "%"], ["levain", "Levain", "%"], ["levHyd", "Levain hydration", "%"], ["levInoc", "Levain inoculation", "%"], ["levBuildHrs", "Levain build time", " h"], ["levSugar", "Levain sugar", "%"], ["autolyse", "Autolyse", " min"], ["price", "Price", ""], ["scaldPct", "Scald flour", "%"], ["scaldHyd", "Scald hydration", "%"]];
-const diffCore = (a, b) => {
-  const A = cloneRecipe(coreContent(a)), B = cloneRecipe(coreContent(b)), out = [];
-  const shapeName = (k) => (typeof proofInfo === "function" ? (proofInfo(k).label || k) : k);
-  DIFF_SCALARS.forEach(([k, label, u]) => {
-    const x = A[k], y = B[k];
-    if (JSON.stringify(x ?? "") === JSON.stringify(y ?? "")) return;
-    if (k === "name") out.push("Renamed from “" + x + "” to “" + y + "”");
-    else out.push(label + " " + (x === "" || x == null ? "set" : nz(x) + u + " →") + " " + (x === "" || x == null ? "" : "") + nz(y) + u);
-  });
-  if (A.shape !== B.shape) out.push("Container " + shapeName(A.shape) + " → " + shapeName(B.shape));
-  if (!!A.scald !== !!B.scald) out.push(B.scald ? "Scald turned on" : "Scald turned off");
-  const rows = (label, xs, ys, main) => {
-    const mx = new Map(xs.map((r, i) => [String(r.name || "").toLowerCase(), { r, i }])), my = new Map(ys.map((r, i) => [String(r.name || "").toLowerCase(), { r, i }]));
-    ys.forEach((r, i) => { const k = String(r.name || "").toLowerCase(); if (!mx.has(k)) out.push((main && i === 0 ? "Main " + label + " is now " : "Added " + label + " ") + (r.name || "unnamed") + (main && i === 0 ? "" : " " + nz(r.pct) + "%")); else { const o = mx.get(k).r; if (!(main && i === 0) && nz(o.pct) !== nz(r.pct)) out.push((r.name || "unnamed") + " " + nz(o.pct) + "% → " + nz(r.pct) + "%"); if (JSON.stringify(o.when || "") !== JSON.stringify(r.when || "")) out.push((r.name || "unnamed") + " now goes in at a different point"); } });
-    xs.forEach((r) => { const k = String(r.name || "").toLowerCase(); if (!my.has(k)) out.push("Removed " + (r.name || "unnamed")); });
-  };
-  rows("flour", A.flours || [], B.flours || [], true);
-  rows("inclusion", A.inclusions || [], B.inclusions || [], false);
-  rows("liquid", A.liquids || [], B.liquids || [], false);
-  if (!out.length) out.push("Other settings adjusted");
-  return out;
-};
-const logEntries = (r) => (r && Array.isArray(r.log) && r.log.length ? r.log : (r && r.prev && r.updatedAt ? [{ at: r.updatedAt, kind: r.updateKind || "saved", changes: diffCore(r.prev, r) }] : (r && r.updatedAt ? [{ at: r.updatedAt, kind: r.updateKind || "saved", changes: r.updateKind === "created" ? ["Recipe created"] : [] }] : [])));
+const revertCore = (cur) => (cur && cur.prev ? { ...cur.prev, id: cur.id, notes: cur.notes ?? cur.prev.notes ?? "", updatedAt: new Date().toISOString(), updateKind: "reverted" } : cur);
 const fmtStamp = (iso) => { try { return new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }); } catch (e) { return ""; } };
 const coreStampText = (r) => (r && r.updatedAt ? ({ created: "Created", reverted: "Reverted" }[r.updateKind] || "Updated") + " " + fmtStamp(r.updatedAt) : "Last updated: not recorded");
 
@@ -1034,214 +1002,8 @@ const DEFAULT_STARTER = {
 };
 const DAYS_KEY = "bakelab-days-v1";
 const LASTLOC_KEY = "bakelab-lastloc-v1"; // per-DEVICE (localStorage): where this device was last, so a home-screen launch reopens there
-const TAB_KEYS = ["plan", "prep", "levain", "build", "fold", "bake", "timers", "costs"];
-const HOME_TAB_KEYS = ["today", "bakedays", "shop", "recipes", "pantry", "equipment", "starter", "prefs"];
-const LIB_KEYS = ["recipes", "equipment", "starter", "pantry"];
-// A sliding segmented control: the dark thumb glides to the chosen segment.
-function SlideTabs({ options, value, onChange, dataK }) {
-  const n = options.length, idx = Math.max(0, options.findIndex((o) => o.key === value));
-  return (
-    <div className="bl-home-tabs bl-slide" data-k={dataK}>
-      <div className="bl-slide-thumb" style={{ width: "calc((100% - 8px) / " + n + ")", left: "calc(4px + " + idx + " * (100% - 8px) / " + n + ")" }} />
-      {options.map((o) => <button key={o.key} className={value === o.key ? "on" : ""} data-f={o.f} onClick={() => onChange(o.key)}>{o.label}</button>)}
-    </div>
-  );
-}
-const DEST_ICONS = {
-  today: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><circle cx="12" cy="12" r="8" /><path d="M12 7v5l3 2" /></svg>,
-  plan: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 9h6M9 13h6M9 17h3" /></svg>,
-  shop: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 7h14l-1.5 11h-11z" /><path d="M9 7a3 3 0 016 0" /></svg>,
-  library: <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 5h5v14H5zM12 5h3v14h-3zM17 6l3 .8-3 12" /></svg>,
-};
-const MOON_ICON = <svg width="24" height="24" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" strokeWidth="2.17" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>;
-const SUN_ICON = <svg width="24" height="24" viewBox="-2 -2 28 28" fill="none" stroke="currentColor" strokeWidth="2.33" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>;
-const GEAR_ICON = <svg width="24" height="24" viewBox="-4 -4 32 32" fill="none" stroke="currentColor" strokeWidth="2.67" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>;
-// Optional modules. Everything in this list is OFF until switched on in Preferences; the data behind a module is kept either way.
-const MODULES = [
-  { key: "pantry", label: "Pantry", desc: "Ingredient list with prices and stock on hand, plus the stock check on Prep & Shop." },
-  { key: "fold", label: "Bulk/Shape", desc: "Fold and shaping schedule for each batch." },
-  { key: "bake", label: "Bake", desc: "Oven loads, bake times and bake settings." },
-  { key: "timers", label: "Timers", desc: "Countdown timers and the day timeline." },
-  { key: "costs", label: "Costs", desc: "Cost per loaf and run margins. Needs the Pantry module for prices.", needs: "pantry" },
-];
-const SHOP_SKIP = /^(water|levain|tap water)$/i;
-const DEFAULT_MODULES = { pantry: false, fold: false, bake: false, timers: false, costs: false };
-const cleanModules = (m) => { const o = { ...DEFAULT_MODULES }; if (m && typeof m === "object") MODULES.forEach((x) => { if (typeof m[x.key] === "boolean") o[x.key] = m[x.key]; }); if (!o.pantry) o.costs = false; return o; };
-
-
-// ---- Food Safety: one log per calendar day, kept on Today. Temperatures are stored in °C. ----
-const FS2_KEY = "bakelab-foodsafety-v2";
-const FS_RULES = { fridge: { kind: "temp", max: 4, label: "40°F or below" }, sani: { kind: "ppm", min: 100, max: 150, label: "Pass 100–150 ppm" }, dish: { min: 57.2, ppmMin: 100, ppmMax: 150, label: "135°F or above · 100–150 ppm" } };
-const fsItem = (label, kind) => ({ id: uid(), label, kind: kind || "temp", val: null, time: "" });
-const fsDefault = () => ({ fridge: [fsItem("Walk-in fridge"), fsItem("Reach-in fridge")], sani: [fsItem("Bottle 1", "ppm"), fsItem("Bottle 2", "ppm"), fsItem("Bottle 3", "ppm")], dish: [fsItem("Water", "temp"), fsItem("Sanitizer", "ppm")] });
-const fsNorm = (x) => { const d = fsDefault(); if (!x || typeof x !== "object") return d; const f = (a, dflt) => (Array.isArray(a) && a.length ? a.map((r) => ({ id: r.id || uid(), label: r.label || "", kind: r.kind === "ppm" ? "ppm" : "temp", val: typeof r.val === "number" ? r.val : null, time: r.time || "" })) : dflt); return { fridge: f(x.fridge, d.fridge), sani: f(x.sani, d.sani), dish: f(x.dish, d.dish) }; };
-const fsStatus = (grp, r) => {
-  if (r.val == null) return null;
-  if (grp === "fridge") return r.val <= FS_RULES.fridge.max ? { ok: true, t: "Pass" } : { ok: false, t: "Too warm" };
-  if (grp === "sani") return r.val < FS_RULES.sani.min ? { ok: false, t: "Too low" } : r.val > FS_RULES.sani.max ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
-  if (r.kind === "temp") return r.val >= FS_RULES.dish.min ? { ok: true, t: "Pass" } : { ok: false, t: "Too cool" };
-  return r.val < FS_RULES.dish.ppmMin ? { ok: false, t: "Too low" } : r.val > FS_RULES.dish.ppmMax ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
-};
-function FoodSafetyLog({ tempUnit, cToU, uToC }) {
-  const today = todayISO();
-  const [log, setLog] = useState(null);
-  useEffect(() => { let on = true; (async () => { let v = {}; try { const r = typeof window !== "undefined" && window.storage ? await window.storage.get(FS2_KEY) : null; if (r && r.value) v = JSON.parse(r.value) || {}; } catch (e) {} if (on) setLog(v && typeof v === "object" ? v : {}); })(); return () => { on = false; }; }, []);
-  if (!log) return null;
-  const cur = fsNorm(log[today]);
-  const save = (fn) => setLog((L) => { const n = { ...L, [today]: fn(fsNorm((L || {})[today])) }; try { if (window.storage) window.storage.set(FS2_KEY, JSON.stringify(n)); } catch (e) {} return n; });
-  const nowT = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
-  const patch = (grp, id, p) => save((c) => ({ ...c, [grp]: c[grp].map((r) => (r.id === id ? { ...r, ...p } : r)) }));
-  const setVal = (grp, r, raw) => { const empty = raw === "" || raw == null; const n = Number(raw); const isT = r.kind === "temp"; const v = empty || !isFinite(n) ? null : (isT ? uToC(n) : n); patch(grp, r.id, { val: v, time: v == null ? "" : (r.time || nowT()) }); };
-  const add = (grp, label, kind) => save((c) => ({ ...c, [grp]: [...c[grp], fsItem(label + " " + (c[grp].length + 1), kind)] }));
-  const remove = (grp, id) => save((c) => ({ ...c, [grp]: c[grp].length > 1 ? c[grp].filter((r) => r.id !== id) : c[grp] }));
-  const card = (grp, title, rule, addLabel, addKind, addName) => (
-    <div className="fs-card" data-k={"fs-" + grp} key={grp}>
-      <div className="fs-hd"><b>{title}</b><span>{rule}</span></div>
-      <div className="fs-grid">
-        {cur[grp].map((r) => {
-          const st = fsStatus(grp, r), isT = r.kind === "temp";
-          const shown = r.val == null ? "" : (isT ? Math.round(cToU(r.val) * 10) / 10 : r.val);
-          return (
-            <div className={"fs-tile" + (st ? (st.ok ? " ok" : " bad") : " empty")} key={r.id}>
-              <input className="fs-lbl" aria-label="Name" value={r.label} placeholder="Name" onChange={(e) => patch(grp, r.id, { label: e.target.value })} />
-              <div className="fs-val"><input type="number" step="0.1" inputMode="decimal" aria-label={r.label + " reading"} placeholder="—" value={shown} onChange={(e) => setVal(grp, r, e.target.value)} /><span>{isT ? "°" + tempUnit : "ppm"}</span></div>
-              <div className="fs-meta">{st ? <span className={"fs-tag " + (st.ok ? "ok" : "bad")}>{st.ok ? "✓ " : "✗ "}{st.t}</span> : <span className="fs-tag none">Not logged</span>}{r.time && <em>{r.time}</em>}{cur[grp].length > 1 && <button className="fs-x" aria-label={"Remove " + r.label} onClick={() => remove(grp, r.id)}>×</button>}</div>
-            </div>
-          );
-        })}
-      </div>
-      <button className="bl-add" data-f={"fs-add-" + grp} onClick={() => add(grp, addName, addKind)}>+ {addLabel}</button>
-    </div>
-  );
-  return (
-    <div className="fs-wrap" data-k="foodsafety">
-      <p className="eb bl-eb-sec">FOOD SAFETY</p>
-      {card("fridge", "Refrigerator log", FS_RULES.fridge.label, "Add fridge", "temp", "Fridge")}
-      {card("sani", "Sanitizer log", FS_RULES.sani.label, "Add bottle", "ppm", "Bottle")}
-      {card("dish", "Dishwasher log", FS_RULES.dish.label, "Add reading", "temp", "Reading")}
-      <p className="bl-note">A failed reading stays in the log. Log a new one once it is fixed. The time stamps itself when you enter a reading.</p>
-    </div>
-  );
-}
-
-
-// ---- Shop: everything marked Buy on Prep, pooled across runs that are still open ----
-const SHOP_KEY = "bakelab-shop-v1";
-function ShopTab({ days }) {
-  const [st, setSt] = useState(null);
-  const [view, setView] = useState("buy");
-  const [draft, setDraft] = useState("");
-  useEffect(() => { let on = true; (async () => { let v = {}; try { const r = typeof window !== "undefined" && window.storage ? await window.storage.get(SHOP_KEY) : null; if (r && r.value) v = JSON.parse(r.value) || {}; } catch (e) {} if (on) setSt({ bought: v.bought && typeof v.bought === "object" ? v.bought : {}, extras: Array.isArray(v.extras) ? v.extras : [] }); })(); return () => { on = false; }; }, []);
-  if (!st) return null;
-  const save = (fn) => setSt((cur) => { const n = fn(cur); try { if (window.storage) window.storage.set(SHOP_KEY, JSON.stringify(n)); } catch (e) {} return n; });
-  const pooled = {};
-  (days || []).filter((d) => !d.complete).forEach((d) => {
-    (Array.isArray(d.day && d.day.buySnap) ? d.day.buySnap : []).forEach((it) => {
-      const k = it.key; if (!pooled[k]) pooled[k] = { key: k, name: it.name, cat: it.cat, g: 0, runs: [] };
-      pooled[k].g += it.g || 0; pooled[k].runs.push({ name: d.name || "Run", g: it.g || 0 });
-    });
-  });
-  const rows = Object.values(pooled).map((x) => ({ ...x, id: x.key, done: !!st.bought[x.key], extra: false }))
-    .concat(st.extras.map((e) => ({ id: e.id, key: e.id, name: e.name, cat: "other", g: 0, runs: [], done: !!e.done, extra: true })));
-  const toBuy = rows.filter((r) => !r.done), bought = rows.filter((r) => r.done);
-  const list = view === "buy" ? toBuy : bought;
-  const toggle = (r) => save((c) => (r.extra ? { ...c, extras: c.extras.map((e) => (e.id === r.id ? { ...e, done: !e.done } : e)) } : { ...c, bought: { ...c.bought, [r.key]: !c.bought[r.key] } }));
-  const addItem = () => { const nm = draft.trim(); if (!nm) return; save((c) => ({ ...c, extras: [...c.extras, { id: uid(), name: nm, done: false }] })); setDraft(""); };
-  const groups = [["FLOUR", (r) => r.cat === "flour"], ["INCLUSIONS", (r) => r.cat === "inc"], ["OTHER", (r) => r.cat !== "flour" && r.cat !== "inc"]].map(([g, f]) => [g, list.filter(f)]).filter((g) => g[1].length);
-  const idx = view === "buy" ? 0 : 1;
-  return (
-    <div className="shop2" data-k="shop2">
-      <div className="bl-slide shop-seg" data-k="shopseg">
-        <div className="bl-slide-thumb" style={{ width: "calc((100% - 8px) / 2)", left: "calc(4px + " + idx + " * (100% - 8px) / 2)" }} />
-        <button className={view === "buy" ? "on" : ""} data-f="shop-buy" onClick={() => setView("buy")}>To buy {toBuy.length}</button>
-        <button className={view === "bought" ? "on" : ""} data-f="shop-bought" onClick={() => setView("bought")}>Bought {bought.length}</button>
-      </div>
-      <div className="shop-cols">
-        <div className="shop-main">
-          {groups.length === 0 && <div className="bl-emptytab">{view === "buy" ? "Nothing to buy. Mark ingredients Buy on Prep and they land here." : "Nothing bought yet."}</div>}
-          {groups.length > 0 && (
-            <div className="pp-list">
-              {groups.map(([g, xs]) => (
-                <div key={g}>
-                  <div className="pp-gh">{g}</div>
-                  {xs.map((r) => (
-                    <div className="pp-li" key={r.id} data-item={r.name}>
-                      <button className={"pp-st " + (r.done ? "have" : "check")} data-f="shop-tick" aria-label={r.name + (r.done ? ": bought. Tap to move back." : ": tap when it is in the basket.")} onClick={() => toggle(r)}>
-                        {r.done && <svg width="22" height="22" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M4 9.5l3.5 3.5L14 5.5" /></svg>}
-                      </button>
-                      <span className="pp-nm">{r.name}{r.runs.length > 0 && <em className="shop-sub">{r.runs.map((x) => x.name + " " + fmtWt(x.g)).join(" + ")}</em>}</span>
-                      {r.g > 0 && <span className="pp-qt"><b>{fmtWt(r.g)}</b></span>}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-          {view === "buy" && (
-            <div className="shop-add"><input type="text" aria-label="Add item" placeholder="Add item" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") addItem(); }} /><button className="bl-add" data-f="shop-add" style={{width:"auto",padding:"0 20px",height:56,whiteSpace:"nowrap"}} onClick={addItem}>Add</button></div>
-          )}
-          <p className="pf2-note">Items marked Buy on Prep land here, and the same ingredient is added up across runs. Tick one when it is in the basket and it moves to Bought.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// Preferences: switch optional modules on and off. Data behind a module is kept while it is off.
-function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
-  const toggle = (m) => setModules((cur) => cleanModules({ ...cur, [m.key]: !cur[m.key] }));
-  const idx = tempUnit === "F" ? 0 : 1;
-  return (
-    <div className="pf2" data-k="prefs">
-      <div className="pf2-col">
-        <p className="eb bl-eb-sec">MODULES</p>
-        <p className="pf2-note">Plan, Prep, Levain and Mix are always on. Turning a module off only hides it; nothing you entered is deleted.</p>
-        <div className="pf2-card">
-          {MODULES.map((m) => {
-            const blocked = !!m.needs && !modules[m.needs];
-            return (
-              <label key={m.key} className={"pf2-row" + (blocked ? " dis" : "")} data-k={"mod-" + m.key}>
-                <span className="pf2-txt"><b>{m.label}</b><small>{m.desc}{blocked ? " Turn on " + m.needs + " first." : ""}</small></span>
-                <input type="checkbox" className="pf2-sw" role="switch" data-f={"mod-" + m.key} checked={!!modules[m.key]} disabled={blocked} onChange={() => toggle(m)} aria-label={m.label} />
-              </label>
-            );
-          })}
-        </div>
-      </div>
-      <div className="pf2-col pf2-side">
-        <p className="pf2-note" data-k="buildid">BakeLab build {BUILD_ID}</p>
-        <p className="eb bl-eb-sec">UNITS</p>
-        <div className="pf2-card pf2-pad">
-          <div className="pf2-txt"><b>Temperature</b><small>Used on every screen</small></div>
-          <div className="bl-slide pf2-seg" data-k="tempunit">
-            <div className="bl-slide-thumb" style={{ width: "calc((100% - 8px) / 2)", left: "calc(4px + " + idx + " * (100% - 8px) / 2)" }} />
-            <button className={tempUnit === "F" ? "on" : ""} data-f="unit-F" onClick={() => setTempUnit("F")}>°F</button>
-            <button className={tempUnit === "C" ? "on" : ""} data-f="unit-C" onClick={() => setTempUnit("C")}>°C</button>
-          </div>
-        </div>
-        <p className="eb bl-eb-sec">APPEARANCE</p>
-        <div className="pf2-card pf2-pad" data-k="theme-pref">
-          <div className="pf2-txt"><b>Theme</b><small>Dark mode is also on the left menu</small></div>
-          <div className="bl-slide pf2-seg" data-k="themeseg">
-            <div className="bl-slide-thumb" style={{ width: "calc((100% - 8px) / 3)", left: "calc(4px + " + ({ light: 0, dark: 1, system: 2 }[themePref] ?? 2) + " * (100% - 8px) / 3)" }} />
-            <button className={themePref === "light" ? "on" : ""} data-f="theme-light" onClick={() => chooseTheme("light")}>Light</button>
-            <button className={themePref === "dark" ? "on" : ""} data-f="theme-dark" onClick={() => chooseTheme("dark")}>Dark</button>
-            <button className={themePref === "system" ? "on" : ""} data-f="theme-system" onClick={() => chooseTheme("system")}>Auto</button>
-          </div>
-        </div>
-        <p className="eb bl-eb-sec">AI</p>
-        <div className="pf2-card">
-          <label className="pf2-row" data-k="ai-pref">
-            <span className="pf2-txt"><b>AI help</b><small>Mix Help, Ask AI and Analyze on recipes. Off hides them everywhere.</small></span>
-            <input type="checkbox" className="pf2-sw" role="switch" data-f="ai-toggle" checked={!!aiOn} onChange={() => setAiOn((v) => !v)} aria-label="AI help" />
-          </label>
-        </div>
-        <p className="eb bl-eb-sec">LEVAIN</p>
-        <button className="pf2-link" data-f="levain-settings" onClick={onOpenStarters}><span><b>Levain settings</b><small>Feed ratios, flours and hydration live on Starters</small></span><i aria-hidden="true">›</i></button>
-      </div>
-    </div>
-  );
-}
+const TAB_KEYS = ["plan", "prep", "levain", "safety", "build", "fold", "bake", "timers", "costs"];
+const HOME_TAB_KEYS = ["bakedays", "recipes", "pantry", "equipment", "starter"];
 
 // ---- stay awake -----------------------------------------------------------
 // Keep-awake video adapted from NoSleep.js (MIT, © Rich Tibbett). Used only where the Screen Wake Lock API can't be trusted.
@@ -1412,25 +1174,6 @@ function RecipeAssistPanel({ draft, hasExisting, onApplyFull, onApplyPatch }) {
   );
 }
 
-// Rename control: the pencil is drawn like the nav icons (24 grid, 2px round strokes). Used next to every run and recipe title.
-const PencilIcon = ({ size = 18 }) => <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>;
-function InlineName({ value, onCommit, className, as: Tag = "span", placeholder = "Name" }) {
-  const [ed, setEd] = useState(false), [v, setV] = useState("");
-  const stop = (e) => e.stopPropagation();
-  const finish = (save) => { setEd(false); const nv = v.trim(); if (save && nv && nv !== value) onCommit(nv); };
-  if (ed) return (
-    <span className="nm-wrap editing" onClick={stop}>
-      <input className="nm-input" data-f="rename-input" autoFocus aria-label="Name" placeholder={placeholder} value={v} onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.select()} onBlur={() => finish(true)} onKeyDown={(e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); }} />
-    </span>
-  );
-  return (
-    <span className="nm-wrap">
-      <Tag className={className}>{value}</Tag>
-      <button type="button" className="nm-pencil" data-f="rename" aria-label={"Rename " + (value || "")} title="Rename" onClick={(e) => { stop(e); setV(value || ""); setEd(true); }}><PencilIcon /></button>
-    </span>
-  );
-}
-
 function BufferedInput({ value, onCommit, className, placeholder, rows }) {
   const [v, setV] = useState(value == null ? "" : value);
   const last = useRef(value == null ? "" : value);
@@ -1475,7 +1218,7 @@ function IngredientInput({ value, onCommit, className, placeholder, ingredients,
           dirty.current = false;
         }}
         onChange={(e) => { dirty.current = true; setV(e.target.value); setBrowse(false); onCommit(e.target.value); }} />
-      <button className="bl-ingdrop-btn" type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setBrowse(true); setOpen((o) => !o); }} aria-label="Show options"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+      <button className="bl-ingdrop-btn" type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { setBrowse(true); setOpen((o) => !o); }}>▾</button>
       {open && (
         <div className="bl-ingdrop">
           {filtered.length === 0 ? <div className="bl-ingdrop-empty">No saved {noun}{(v && !browse) ? " matching" : " yet"} — add them in the Pantry tab</div>
@@ -1653,7 +1396,7 @@ const ingLines = (t) => {
 const benchLines = (t, b) => ingLines(t).filter((l) => l.pct > 0 && l.key !== "lsg").map((l) => (l.key === "levain" && (b.weights.lsg || 0) > 0 ? { ...l, g: (b.weights.levain || 0) + b.weights.lsg, sugarG: b.weights.lsg } : { ...l, g: b.weights[l.key] }));
 // Scald buffer: cook a little extra so pot loss can't leave the dough short. The dough still takes the exact amount.
 const SCALD_BUF_DEFAULT = 5;
-const BUILD_ID = "2026-12-02 n"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-01 a"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -1864,11 +1607,6 @@ export default function App() {
   const patchStarterWholeCal = (idx, patch) => setStarter((s) => { const c = [...(s.wholeCal || [])]; c[idx] = { ...c[idx], ...patch }; return { ...s, wholeCal: c }; });
   const markFedToday = () => setStarter((s) => ({ ...s, lastFed: todayISO() }));
   const [homeTab, setHomeTab] = useState("bakedays");
-  const lastLib = useRef("recipes"), prevHome = useRef("bakedays");
-  const isLibTab = LIB_KEYS.indexOf(homeTab) !== -1 || homeTab === "prefs";
-  const libOrder = ["recipes", "equipment", "starter", "pantry"];
-  const slideDir = libOrder.indexOf(homeTab) !== -1 && libOrder.indexOf(prevHome.current) !== -1 && libOrder.indexOf(homeTab) < libOrder.indexOf(prevHome.current) ? " l" : "";
-  useEffect(() => { if (LIB_KEYS.indexOf(homeTab) !== -1) lastLib.current = homeTab; prevHome.current = homeTab; }, [homeTab]);
   const [builderView, setBuilderView] = useState("list"); // "list" | "edit"
   const [editingRecipeId, setEditingRecipeId] = useState(null);
   const [editingIsRemix, setEditingIsRemix] = useState(false);
@@ -1914,14 +1652,9 @@ export default function App() {
     return { hrs: +starter.wholeAccelHrs || 1.5, valid: false };
   }, [starter.wholeCal, starter.wholeAccelHrs]);
   const q10 = Math.max(1.05, +starter.q10 || 2);
-  const [tempUnit, setTempUnit] = useState("F");
+  const [tempUnit, setTempUnit] = useState("C");
   const [feedMode, setFeedMode] = useState("auto");
   const [levCombine, setLevCombine] = useState(false);
-  const [levComb, setLevComb] = useState({});
-  const [prepStatus, setPrepStatus] = useState({});
-  const [buySnap, setBuySnap] = useState([]);
-  const [prepFilter, setPrepFilter] = useState("all");
-  const [prepShow, setPrepShow] = useState("all");
   const [feedTime, setFeedTime] = useState("21:00");
   const [stagger, setStagger] = useState(45);
   const [offsets, setOffsets] = useState([0, 45, 90, 135]);
@@ -1933,16 +1666,6 @@ export default function App() {
   const [doughBuffer, setDoughBuffer] = useState(false);
   const [doughBufferPct, setDoughBufferPct] = useState(4);
   const [pantry, setPantry] = useState([]);
-  const [modules, setModules] = useState(DEFAULT_MODULES);
-  const [navCollapsed, setNavCollapsed] = useState(() => { try { return localStorage.getItem("bakelab-nav-collapsed") === "1"; } catch (e) { return false; } }); // desktop rail: icons only
-  const [themePref, setThemePref] = useState(() => { try { const v = localStorage.getItem("bakelab-theme"); return v === "light" || v === "dark" ? v : "system"; } catch (e) { return "system"; } });
-  const [sysDark, setSysDark] = useState(() => { try { return !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) { return false; } });
-  useEffect(() => { let mq; try { mq = window.matchMedia("(prefers-color-scheme: dark)"); } catch (e) { return undefined; } if (!mq) return undefined; const f = (e) => setSysDark(!!e.matches); if (mq.addEventListener) mq.addEventListener("change", f); else if (mq.addListener) mq.addListener(f); return () => { if (mq.removeEventListener) mq.removeEventListener("change", f); else if (mq.removeListener) mq.removeListener(f); }; }, []);
-  const isDark = themePref === "dark" || (themePref === "system" && sysDark);
-  const chooseTheme = (v) => { setThemePref(v); try { if (v === "system") localStorage.removeItem("bakelab-theme"); else localStorage.setItem("bakelab-theme", v); } catch (e) {} };
-  const toggleTheme = () => chooseTheme(isDark ? "light" : "dark");
-  const toggleNav = () => setNavCollapsed((c) => { const n = !c; try { localStorage.setItem("bakelab-nav-collapsed", n ? "1" : "0"); } catch (e) {} return n; });
-  const [aiOn, setAiOn] = useState(true); // master switch for every AI surface (Help, Ask AI, Analyze)
   const [costSettings, setCostSettings] = useState({ rentalRate: 0, levainWhiteId: "", levainWholeId: "" });
   const [rentalHours, setRentalHours] = useState(0);
   const [rentalRate, setRentalRate] = useState(null); // null = use the Pantry default rate
@@ -1996,12 +1719,9 @@ export default function App() {
   const [drag, setDrag] = useState(null);
   const [hover, setHover] = useState(null);
   const [tab, setTab] = useState("plan");
-  const [sheetTi, setSheetTi] = useState(null);
-  const [showTiming, setShowTiming] = useState(false);
   const [navShow, setNavShow] = useState(false);
   const [showCal, setShowCal] = useState(false);
   const [activeBatch, setActiveBatch] = useState(null);
-  const [weighed, setWeighed] = useState({});
   const [doneBatches, setDoneBatches] = useState([]);
   const [calcOpen, setCalcOpen] = useState(false);
   const [mixWaterTemp, setMixWaterTemp] = useState(null); // internal °C, null = unset
@@ -2048,7 +1768,6 @@ export default function App() {
   const goTab = (k) => { setTab(k); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const [loaded, setLoaded] = useState(false);
   const [view, setView] = useState("home");
-  useEffect(() => { setSheetTi(null); }, [tab, view]);
   const [days, setDays] = useState([]);
   const [currentDayId, setCurrentDayId] = useState(null);
   const [dayName, setDayName] = useState("New run");
@@ -2063,10 +1782,6 @@ export default function App() {
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
     setLevCombine(!!d.levCombine);
-    setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
-    setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
-    setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
-    setPrepFilter("all"); setPrepShow("all");
     setFeedTime(typeof d.feedTime === "string" ? d.feedTime : "21:00");
     setStagger(typeof d.stagger === "number" ? d.stagger : 45);
     setOffsets(Array.isArray(d.offsets) ? d.offsets : [0, 45, 90, 135]);
@@ -2200,8 +1915,6 @@ export default function App() {
             if (Array.isArray(gc.inocCal) && gc.inocCal.length === 2) setInocCal(gc.inocCal);
             else if (typeof gc.inocDoubleHrs === "number") setInocCal([{ inoc: 10, hrs: 5 }, { inoc: 5, hrs: 5 + gc.inocDoubleHrs }]);
             if (gc.tempUnit === "C" || gc.tempUnit === "F") setTempUnit(gc.tempUnit);
-            if (gc.modules) setModules(cleanModules(gc.modules));
-            if (gc.aiOn === false) setAiOn(false);
             {
               // Existing items get a best-guess group once (a missing field means "never looked at"; "" is a deliberate Ungrouped).
               const basePantry = Array.isArray(gc.pantry) ? gc.pantry.filter((x) => x && typeof x === "object" && x.id).map((it) => (it.group === undefined ? { ...it, group: (it.usage || "recipe") === "recipe" ? guessGroup(it.name) : "" } : it)) : [];
@@ -2255,19 +1968,13 @@ export default function App() {
     })();
   }, []);
   // persist shared globals
-  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn }); }, [coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, loaded]);
-  // a hidden module can never be the place the app opens on (a saved location, or a module switched off while open)
-  useEffect(() => {
-    if (!loaded) return;
-    if (homeTab === "pantry" && !modules.pantry) setHomeTab("recipes");
-    if (["fold", "bake", "timers", "costs"].indexOf(tab) !== -1 && !modules[tab]) setTab("plan");
-  }, [loaded, modules, homeTab, tab]);
+  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment }); }, [coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment, loaded]);
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levCombine, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levCombine, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -2359,7 +2066,7 @@ export default function App() {
 
   // ---- prep/report aggregation --------------------------------------------
   const report = useMemo(() => {
-    const tot = {}, perTi = {};
+    const tot = {};
     plan.list.forEach((b) => {
       const t = types[b.ti];
       ingLines(t).forEach((l) => {
@@ -2368,42 +2075,53 @@ export default function App() {
         const cat = (l.key.startsWith("fl_") || l.key === "scf") ? "flour" : (l.key.startsWith("in_") || l.key === "lsg") ? "inc" : "liquid";
         const nm = l.matchName || l.name;
         const key = (nm || "").trim().toLowerCase() + "|" + cat;
-        if (!tot[key]) tot[key] = { name: nm, cat, g: 0, key };
+        if (!tot[key]) tot[key] = { name: nm, cat, g: 0 };
         tot[key].g += g;
-        const pt = perTi[b.ti] || (perTi[b.ti] = {});
-        if (!pt[key]) pt[key] = { name: nm, cat, g: 0, key };
-        pt[key].g += g;
       });
     });
     const ingList = Object.values(tot).sort((a, b) => (CAT_ORDER[a.cat] - CAT_ORDER[b.cat]) || b.g - a.g);
     const bann = {};
     types.forEach((t, ti) => { const lv = plan.summaries[ti].loaves; if (lv > 0) { const sh = proofInfo(t.shape).key; bann[sh] = (bann[sh] || 0) + lv; } });
     const vessels = plan.list.map((b, i) => ({ i, name: b.name, dough: b.dough, size: b.size, liters: vesselLiters(b.dough) }));
-    const perTiList = {}; Object.keys(perTi).forEach((k) => { perTiList[k] = Object.values(perTi[k]).sort((a, b) => (CAT_ORDER[a.cat] - CAT_ORDER[b.cat]) || b.g - a.g); });
-    return { ingList, perTiList, bann, vessels, totalLoaves: plan.list.reduce((a, b) => a + b.size, 0), totalDough: plan.list.reduce((a, b) => a + b.dough, 0) };
+    return { ingList, bann, vessels, totalLoaves: plan.list.reduce((a, b) => a + b.size, 0), totalDough: plan.list.reduce((a, b) => a + b.dough, 0) };
   }, [plan, types]);
-  // Items the baker marked Buy on Prep, kept with the run so Shop can pool them across runs.
-  useEffect(() => {
-    const next = report.ingList.filter((x) => prepStatus[x.key] === "buy" && !SHOP_SKIP.test(x.name)).map((x) => ({ key: x.key, name: x.name, cat: x.cat, g: Math.round(x.g) }));
-    setBuySnap((cur) => (JSON.stringify(cur) === JSON.stringify(next) ? cur : next));
-  }, [report, prepStatus]);
 
   // ---- levain builds (grouping, timing via water temp) ---------------------
   const levainPlan = useMemo(() => {
     const raw = [];
-    // A mix joins the build of the mix above or below it when both sides say so (neighbours only) and the levain is the same.
-    const sigOf = (t) => [+t.levHyd || 80, +t.levInoc || 10, +t.levRefInoc || 10, +t.levBuildHrs || 5, +t.levRefTemp || 24, +t.levWhole || 0, +t.levSugar || 0, (+t.levSugar || 0) > 0 ? normName(levSugarName(t)) : "", seedHydOf(t, starter.refHyd)].join("|");
-    let grp = null;
-    plan.list.forEach((b, gi) => {
-      const t = types[b.ti]; if (!t) return;
-      const base = schedule[gi] ? schedule[gi].base : 0;
-      const it = { gi, mixOff: base + ((t.autolyse != null ? +t.autolyse : +params.autolyse) || 0), levW: b.weights["levain"] || 0, lsgW: b.weights["lsg"] || 0 };
-      const join = grp && levComb[grp.lastGi] === "below" && levComb[gi] === "above" && sigOf(types[plan.list[grp.lastGi].ti]) === sigOf(t);
-      if (!join) { grp = { ti: b.ti, names: [], items: [], lastGi: gi }; raw.push(grp); }
-      if (grp.names.indexOf(t.name) === -1) grp.names.push(t.name);
-      grp.items.push(it); grp.lastGi = gi;
-    });
-    raw.forEach((g) => { g.items.sort((a, b) => a.mixOff - b.mixOff); g.name = g.names.join(" + "); });
+    if (levCombine) {
+      // one bucket per levain composition, across all recipes and mix times (retard covers early peaks)
+      const sig = {};
+      types.forEach((t, ti) => {
+        const batches = plan.list.map((b, gi) => ({ b, gi })).filter((x) => x.b.ti === ti);
+        if (batches.length === 0) return;
+        const k = [+t.levHyd || 80, +t.levInoc || 10, +t.levRefInoc || 10, +t.levBuildHrs || 5, +t.levRefTemp || 24, +t.levWhole || 0, +t.levSugar || 0, (+t.levSugar || 0) > 0 ? normName(levSugarName(t)) : "", seedHydOf(t, starter.refHyd)].join("|");
+        if (!sig[k]) sig[k] = { ti, names: [], items: [] };
+        if (sig[k].names.indexOf(t.name) === -1) sig[k].names.push(t.name);
+        batches.forEach((x) => {
+          const base = schedule[x.gi] ? schedule[x.gi].base : 0;
+          sig[k].items.push({ gi: x.gi, mixOff: base + ((t.autolyse != null ? +t.autolyse : +params.autolyse) || 0), levW: x.b.weights["levain"] || 0, lsgW: x.b.weights["lsg"] || 0 });
+        });
+      });
+      Object.values(sig).forEach((g) => { g.items.sort((a, b) => a.mixOff - b.mixOff); raw.push({ ti: g.ti, name: g.names.join(" + "), items: g.items }); });
+    } else {
+      types.forEach((t, ti) => {
+        const batches = plan.list.map((b, gi) => ({ b, gi })).filter((x) => x.b.ti === ti);
+        if (batches.length === 0) return;
+        const withMix = batches.map((x) => {
+          const base = schedule[x.gi] ? schedule[x.gi].base : 0;
+          return { gi: x.gi, mixOff: base + ((types[ti] && types[ti].autolyse != null ? +types[ti].autolyse : +params.autolyse) || 0), levW: x.b.weights["levain"] || 0, lsgW: x.b.weights["lsg"] || 0 };
+        }).sort((a, b) => a.mixOff - b.mixOff);
+        let group = [];
+        const flush = () => { if (group.length) raw.push({ ti, name: t.name, items: group }); group = []; };
+        withMix.forEach((it) => {
+          if (group.length === 0) { group = [it]; return; }
+          if (group.length >= 5 || (it.mixOff - group[0].mixOff) > 90) { flush(); group = [it]; }
+          else group.push(it);
+        });
+        flush();
+      });
+    }
     const builds = raw.map((bd) => {
       const t = types[bd.ti];
       const refTemp = +t.levRefTemp || 24;
@@ -2459,7 +2177,7 @@ export default function App() {
       return { ...bd, key, retarded, buffered, bufPct, retardHold, retardLate, peakOff, desired, Tlev, M, flourL, waterL, seedL, seedHyd, seedFlourL: sp.seedFlour, finishHyd: sp.hyd, wetSeed: sp.wet, sugarL, sugarName, Twater, holdMin };
     });
     return { feedOff, autoFeed, builds: out };
-  }, [plan, types, schedule, params.autolyse, ambientTemp, starterTemp, feedMode, feedTime, startMin, inocDoubleHrs, hydResp, wholeResp, q10, starter.refHyd, retard, levBuffer, levBufferPct, levComb]);
+  }, [plan, types, schedule, params.autolyse, ambientTemp, starterTemp, feedMode, feedTime, startMin, inocDoubleHrs, hydResp, wholeResp, q10, starter.refHyd, retard, levBuffer, levBufferPct, levCombine]);
   // The Plan card's levain buffer is a per-recipe remote for the same per-build setting the Levain tab uses (one build can serve several batches, and one recipe can have several builds).
   const levBuildsFor = (ti) => (levainPlan.builds || []).filter((bd) => bd.items.some((x) => plan.list[x.gi] && plan.list[x.gi].ti === ti));
   const setLevBufferFor = (ti, on) => setLevBuffer((r) => { const n = { ...r }; levBuildsFor(ti).forEach((bd) => { n[bd.key] = on; }); return n; });
@@ -2653,9 +2371,6 @@ export default function App() {
   const addSlot = () => setSlots((ss) => normalizeOrders([...ss, { loaves: 50, mixOrder: ss.length + 1, bakeOrder: ss.length + 1, draft: blankRecipe() }]));
   const removeSlot = (ti) => setSlots((ss) => (ss.length <= 1 ? ss : normalizeOrders(ss.filter((_, i) => i !== ti))));
   const patchDraft = (ti, fn) => patchSlot(ti, (s) => ({ ...s, draft: fn(s.draft) }));
-  const renameDraft = (ti, name) => patchDraft(ti, (d) => ({ ...d, name }));
-  const renameDay = (id, name) => { if (id === currentDayId) setDayName(name); setDays((ds) => { const nd = ds.map((d) => (d.id === id ? { ...d, name, updatedAt: Date.now() } : d)); persist(DAYS_KEY, nd); return nd; }); };
-  const renameRecipe = (id, remix, name) => { (remix ? setRemixes : setCoreRecipes)((rs) => rs.map((r) => (r.id === id ? { ...r, name } : r))); if (editingRecipeId === id) setEditingDraft((d) => (d ? { ...d, name } : d)); };
   const setLoaves = (ti, v) => patchSlot(ti, (s) => ({ ...s, loaves: Math.max(0, Math.floor(Number(v) || 0)) }));
   const setDraft = (ti, patch) => patchDraft(ti, (d) => ({ ...d, ...patch }));
   const setFixed = (ti, k, v) => patchDraft(ti, (d) => ({ ...d, [k]: Math.max(0, Number(v) || 0) }));
@@ -2770,7 +2485,6 @@ export default function App() {
     const cur = coreRecipes.find((x) => x.id === id); if (!cur || !cur.prev) return;
     const rev = revertCore(cur), curDone = !!(days.find((d) => d.id === currentDayId) || {}).complete;
     setCoreRecipes((rs) => rs.map((x) => (x.id === id ? rev : x)));
-    if (editingRecipeId === id && !editingIsRemix) setEditingDraft(cloneRecipe(rev));
     if (!curDone) setSlots((ss) => ss.map((sl) => ((sl.coreRecipeId === id && sameFormula(sl.draft, cur)) ? { ...sl, draft: cloneRecipe(rev) } : sl)));
   };
   const deleteRemix = (id) => setRemixes((rs) => rs.filter((x) => x.id !== id));
@@ -2782,18 +2496,6 @@ export default function App() {
     setPantry((ps) => (pantryFind(ps, n) ? ps : [...ps, blankPantryItem(n, guessGroup(n) || (kind === "flour" ? "flour" : kind === "liquid" ? "wet" : ""))]));
   };
   const patchEdit = (patch) => setEditingDraft((d) => d ? { ...d, ...patch } : d);
-  const [recQuery, setRecQuery] = useState("");
-  const openRuns = days.filter((d) => !d.complete).sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
-  const openRunId = openRuns.length ? openRuns[0].id : null;
-  const openRunRecipeIds = new Set(openRuns.flatMap((d) => ((d.day && d.day.slots) || []).map((s) => s.coreRecipeId).filter(Boolean)));
-  // Add the recipe being edited to the newest open run, with the formula as it stands in the editor.
-  const addRecipeToRun = () => {
-    if (!openRunId || !editingDraft) return;
-    const norm = cloneRecipe(editingDraft); norm.flours = norm.flours.map((f, i) => (i === 0 ? { ...f, pct: mainPct(editingDraft) } : f));
-    const id = editingRecipeId || editingDraft.id || uid(), r = { ...norm, id };
-    if (!editingRecipeId && !editingIsRemix) { setCoreRecipes((rs) => [stampCore(null, r), ...rs]); setEditingRecipeId(id); }
-    setDays((ds) => { const nd = ds.map((d) => { if (d.id !== openRunId) return d; const sl = (d.day && d.day.slots) || []; const n = sl.length + 1; return { ...d, updatedAt: Date.now(), day: { ...d.day, slots: [...sl, { loaves: 12, mixOrder: n, bakeOrder: n, coreRecipeId: editingIsRemix ? "" : id, sessions: [{ id: uid(), date: d.date || todayISO(), loaves: 0 }], draft: cloneRecipe(r) }] } }; }); persist(DAYS_KEY, nd); return nd; });
-  };
   const patchEditFlour = (idx, patch) => setEditingDraft((d) => { if (!d) return d; const f = [...d.flours]; f[idx] = { ...f[idx], ...patch }; return { ...d, flours: f }; });
   const addEditFlour = () => setEditingDraft((d) => d ? { ...d, flours: [...d.flours, mk("Flour " + (d.flours.length + 1), 0)] } : d);
   const removeEditFlour = (idx) => setEditingDraft((d) => d ? { ...d, flours: d.flours.filter((_, i) => i !== idx) } : d);
@@ -2809,25 +2511,23 @@ export default function App() {
       <input type="number" min="0" value={params[key]} onChange={(e) => setP(key, e.target.value)} /></div>
   );
 
-  const dest = view === "editor" ? "plan" : homeTab === "today" ? "today" : homeTab === "shop" ? "shop" : homeTab === "bakedays" ? "plan" : "library";
-
   return (
     <>
-    <div className={"bl-root" + (navCollapsed ? " nav-c" : "") + (isDark ? " dark" : "")} data-theme={isDark ? "dark" : "light"} onFocusCapture={(e) => { const el = e.target; if (el && ((el.tagName === "INPUT" && (el.type === "text" || el.type === "number")) || el.tagName === "TEXTAREA")) { try { el.select(); } catch (err) {} } }}>
+    <div className="bl-root" onFocusCapture={(e) => { const el = e.target; if (el && ((el.tagName === "INPUT" && (el.type === "text" || el.type === "number")) || el.tagName === "TEXTAREA")) { try { el.select(); } catch (err) {} } }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Hanken+Grotesk:wght@400;500;600;700&family=B612+Mono:wght@400;700&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=DM+Sans:wght@400;500;600&family=B612+Mono:wght@400;700&display=swap');
         /* B612 Mono sets its punctuation at the left of the cell ("7: 00a", "75. 9"). Colon, period, comma and degree come from a tiny DM Sans subset instead; every digit stays B612 Mono. */
         @font-face{font-family:'BL Punct';font-weight:400;src:url(data:font/woff2;base64,d09GMgABAAAAAAMkAA8AAAAABkQAAALNAAQBBgAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcKgZgP1NUQVReAEwRCAqBOIEsATYCJAMUCwwABCAFhGoHIAwHGyYFKC4HbGMUtg9xE2fMFuPJHdEhOYOPvNG2fCw/gmrt357d/QAcIgUogTWwD0tS79uwi2JFoIgcu+gnU9Ho7mpN90JoP8ULEJYQ7id/aVkhCgMoo6qryq62RpRCdvdim1KCiVgVwVX/F/pzzlJl/irfN+hUTYADmku2+9wcsTGrpQesWCPc5VOoVCzwAi2IL90mCtnT4VMiw2NIh/sLtBpXAG2orG8HiQIVACQzjwVvmuroCF0EBqWtLmk8zjWQzqbdALZfU+Ig+HJzZPgnNp+mKni1RDbXX+TfsRIIiP/pFWZgIKFZRj8+luCdYLk1JOHknaZIKg7RkXmUg6dRLx0E0U+FLKToiMukV8iSFGMAARKMMPQMgdVAq2ZJsoRLTLaC4K2rH359aocAEKKiCzSAVhQsAZYDnWiv7J7aS3d7x+EbNP1Wfu4B1O53lLf3HX778M4+fl8f7Ot7tXdf1h29RdNvZGdfQe31GA1mQLP/DPMP+Uz0b+efuy8N2bjFVvd4juE6brPEs0nmzmC4YjRXBsMWmAehSRBXugFY9LuaikCJxp5fN4fUiT+SnH9C/TRmAfVHvqrKNzO/o1ECwXB52YtQFkD8UhrSfHXeLPKi+GRRXWCG0GAHka0EAgBkgQ63ZFFacJsAYdAzkk5vkK32g2JeAjRYm41tNKtxVTQbbhct2uMaOnR6g36SuItRinh6/WNk8cZ6BGtV2owp0yjMx8MrAGs3bQJWrgHWZsQiDtYsjZg1YQyFlcigphFpHMxiGkWxODFublNmUNMyRrmMIRayVxLElHkTJhGLKI7buAXOmGztIY5iUa37TsmYNyItwMXDIyCuSpMmVeJ1xywjOGUeAgnvotPEj8tnEIswUxN68t4SxDxOHw+XKBc/j4EeYVM2O2PMiHmY1V0zocvEOIVXAGVq0NkZY1oRC+dmfKCapbz8LKoeCy4A) format('woff2');unicode-range:U+002C,U+002E,U+003A,U+00B0;}
         @font-face{font-family:'BL Punct';font-weight:700;src:url(data:font/woff2;base64,d09GMgABAAAAAAMgAA8AAAAABigAAALGAAQBBgAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcKgZgP1NUQVRaAEwRCAqBOIE1ATYCJAMUCwwABCAFhFIHIAwHGxMFIJ4DbvN0RPSISPXlZ083iWaLcGxF8fDffrT7ZmbFJC2aNuGSLXnCI801EvEQxTrZ9XRt/6/92tu7Q8T3TAUx3T/3F41ESIRGpHm8jDSrlCxOMbx7AEow8MBh6/9Cf84+z820nkcBrY8BwJycyFoaBZhggtH0bgAOoNMTOD0gOt3pUh1HVFb9fleBRsO6oWWR1ACUKlABBBpNkOFAplXvnqVb0Ao8BiUtSAU1pDNpI4C17pTYBIa0DBn+hZWTjcKpmS7yp/eU/DssQED8TwWMa4WEehnduJiJs49hD1Ap+3eFojKxg85uoHYctTp1QxDdqhGCaE8FZEmKIYAAieZ2uCd4ZgGN6iXJTBoOFxWEP1298OLBAASAEBVtoAY0omAmMB9oRXPB8tRc2psHjx7H4SdNZx859HDdcMXA+NGLF7ng5UuuP3/u0LNn648f7Nn7jWfuOnTvAE/yjs9/lYicRdBztt/DuV83tyb8AqlPqZb51ZCwIaBArWSR4gON7u5uVaM8bVe3GmACQp0g9tYCMON/e+LUCJSozdtPvm6ucf0p5eZf8GkfMwB8OjdE/7/+b2nMj0KtBIK/C8saAHFiBGKvUpMGhf1QetPsj7J1EEOosU6x1XgCAGSBFtdkURpwhxCh1xmSeo+RTbpFMe4DNebUytcark8Q9frbQoPmOIF2pR4T3VRcwaDKuPqoQ8rjlqUIxr68VctWUJiBjp4JNmDFIiwkDes3awsLy8kj1iyaR2F+26gVRB5iy5rNUgyWg5bWslWgb942R2MesUlrGUEs27BoCbGFYmkt2KRODssvcQ87BhVAbFhgoqGjY+IUlZUV5SzTRBFPvfq09LFGQxafY69ew8NDSB3LllAE/PmscToadhpGOpOD7WyKWTVv1sYjqgcWDVv8gkjPBKTjaHfVvD7E5nkbF6gGkyx9N6ouynkAAAA=) format('woff2');unicode-range:U+002C,U+002E,U+003A,U+00B0;}
         * { box-sizing:border-box; }
-        .bl-root{--chrome:#1F1A15;--chrome2:#2E261E;--chrome3:#3D3329;--chrome-t:#F5F0E6;--chrome-m:#CBBFAE;--paper:#F5F0E6;--paper2:#EBD9C0;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--crust:#8A4B1F;--crust2:#6E3A15;--active:#A8541F;--passive:#E4D2AE;--passive-line:#CDB88C;--sand:#6F6356;--alert:#A3261C;--alert-bg:#F6DDD9;--good:#2D6A4F;--good-bg:#DDEBE3;--seg:#E9E1D1;--line-s:#E6DECF;--line-b:#C9BCA6;--tag-bg:#F4E2C2;--tag-t:#6B4200;--btn:#1F1A15;--btn-t:#F5F0E6;--btn-line:#1F1A15;--btn-h:#FFFBF4;--btn-ht:#1F1A15;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--tint-c:#EEF4F6;--line-c:#CFE0E6;--teal:#1F6F86;--blue:#2F6090;--paper-0:rgba(245,240,230,0);font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);background:var(--paper);padding:0 22px 96px;min-height:100vh;overflow-x:clip;}
+        .bl-root{--chrome:#1a0f07;--chrome2:#2f1c0f;--chrome3:#3d2010;--chrome-t:#f5efe3;--chrome-m:#b09070;--paper:#f4eeda;--paper2:#e8d9be;--cream:#fffdf8;--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;--active:#c4521f;--passive:#dfc99a;--passive-line:#c9ad79;--sand:#a08060;--alert:#b32d24;--alert-bg:#f6d9d4;font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);background:var(--paper);padding:0 22px 40px;min-height:100vh;overflow-x:clip;}
         .bl-head{background:var(--chrome);margin:0 -22px;padding:14px 22px 0;border-bottom:none;display:flex;flex-direction:column;gap:0;}
         .bl-brandstrip{display:flex;align-items:center;gap:11px;padding-bottom:12px;border-bottom:1px solid rgba(245,239,227,.08);margin-bottom:12px;}
-        .bl-build-id{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.04em;color:var(--chrome-m,#b09070);opacity:.75;margin-left:0;align-self:center;white-space:nowrap;}
+        .bl-build-id{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:.04em;color:var(--chrome-m,#b09070);opacity:.75;margin-left:0;align-self:center;white-space:nowrap;}
         .bl-hap-logo-sm{height:20px;width:auto;color:var(--chrome-t);display:block;}
         .bl-prodname-sm{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-m);letter-spacing:-0.2px;}
         .bl-runnav{margin-left:auto;display:inline-flex;border:1.5px solid rgba(245,239,227,.18);border-radius:8px;overflow:hidden;flex:none;}
-        .bl-runnav button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 14px;border:none;background:transparent;color:var(--chrome-m);cursor:pointer;}
+        .bl-runnav button{font-family:'DM Sans';font-size:12.5px;font-weight:600;padding:8px 14px;border:none;background:transparent;color:var(--chrome-m);cursor:pointer;}
         .bl-runnav button + button{border-left:1px solid rgba(245,239,227,.12);}
         .bl-runnav button:hover{background:rgba(245,239,227,.1);color:var(--chrome-t);}
         .bl-prodname-sm::before{content:'';display:inline-block;width:1px;height:14px;background:rgba(245,239,227,.2);margin-right:11px;vertical-align:-2px;}
@@ -2836,7 +2536,7 @@ export default function App() {
         .bl-hap-logo{height:26px;width:auto;color:var(--ink);display:block;}
         .bl-prodname{font-family:'Fraunces',serif;font-weight:600;font-size:21px;color:var(--crust2);position:relative;padding-left:13px;}
         .bl-prodname::before{content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);width:1.5px;height:20px;background:var(--line);}
-        .bl-title small{flex-basis:100%;display:block;font-family:'Hanken Grotesk',sans-serif;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--sand);margin-top:2px;font-weight:600;}
+        .bl-title small{flex-basis:100%;display:block;font-family:'DM Sans',sans-serif;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--sand);margin-top:2px;font-weight:600;}
         .bl-back{display:inline-flex;align-items:center;justify-content:center;color:var(--chrome-m);background:transparent;border:1.5px solid rgba(245,239,227,.18);border-radius:8px;width:40px;height:40px;padding:0;cursor:pointer;flex:none;}
         .bl-back:hover{background:rgba(245,239,227,.1);color:var(--chrome-t);}
         .bl-dayid{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:0;}
@@ -2844,179 +2544,171 @@ export default function App() {
         .bl-dayname::placeholder{color:var(--chrome-m);}
         .bl-dayname:hover{border-bottom-color:rgba(245,239,227,.25);}
         .bl-dayname:focus{outline:none;border-bottom-color:var(--crust);}
-        .bl-daydate{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);background:rgba(245,239,227,.08);border:1.5px solid rgba(245,239,227,.15);border-radius:7px;padding:6px 9px;}
+        .bl-daydate{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--chrome-m);background:rgba(245,239,227,.08);border:1.5px solid rgba(245,239,227,.15);border-radius:7px;padding:6px 9px;}
         .bl-unittoggle-hd{margin-left:auto;align-self:center;flex:none;height:36px;border:1.5px solid rgba(245,239,227,.18);border-radius:7px;overflow:hidden;}
-        .bl-unittoggle-hd button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding:0 11px;border:none;cursor:pointer;height:100%;}
+        .bl-unittoggle-hd button{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;font-weight:600;padding:0 11px;border:none;cursor:pointer;height:100%;}
         .bl-unittoggle-hd button.on{background:var(--crust);color:var(--chrome-t);}
         .bl-unittoggle-hd button.off{background:transparent;color:var(--chrome-m);}
         .bl-panel{background:var(--cream);border:1.5px solid var(--line);border-radius:12px;padding:18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-panel h3{font-family:'Fraunces',serif;font-size:20px;margin:0 0 14px;font-weight:600;display:flex;align-items:center;gap:9px;letter-spacing:-0.3px;}
-        .bl-panel h3::before{content:'◆';width:auto;height:auto;background:transparent;border-radius:0;transform:none;font-size:14px;color:var(--crust);font-family:'Hanken Grotesk',system-ui,sans-serif;line-height:1;margin-top:1px;}
+        .bl-panel h3::before{content:'◆';width:auto;height:auto;background:transparent;border-radius:0;transform:none;font-size:10px;color:var(--crust);font-family:'DM Sans';line-height:1;margin-top:1px;}
         .bl-grid{display:grid;grid-template-columns:300px 1fr;gap:24px;align-items:start;}
         .bl-grid>div{min-width:0;}
         @media (max-width:880px){.bl-grid{grid-template-columns:1fr;}}
-        .bl-field{margin-bottom:13px;} .bl-field label{display:block;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-bottom:5px;}
-        .bl-field input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
-        .bl-ro{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 9px;border:1.5px dashed var(--line);border-radius:6px;background:var(--paper2);color:var(--crust2);font-weight:600;}
-        .bl-slider-val{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--crust2);float:right;}
+        .bl-field{margin-bottom:13px;} .bl-field label{display:block;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-bottom:5px;}
+        .bl-field input{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:7px 9px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);}
+        .bl-ro{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:7px 9px;border:1.5px dashed var(--line);border-radius:6px;background:var(--paper2);color:var(--crust2);font-weight:600;}
+        .bl-slider-val{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;color:var(--crust2);float:right;}
         input[type=range]{width:100%;accent-color:var(--crust);}
-        .bl-field2 label{display:block;font-size:14px;letter-spacing:.5px;color:var(--ink2);margin-bottom:4px;}
+        .bl-field2 label{display:block;font-size:10.5px;letter-spacing:.5px;color:var(--ink2);margin-bottom:4px;}
         .bl-field2 label.hi{color:var(--crust2);font-weight:600;} .bl-field2 label.hi::after{content:' •';color:var(--crust);}
-        .bl-field2 input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
+        .bl-field2 input{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);}
         .bl-recipe{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;}
-        .bl-btn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer;border-radius:7px;padding:9px 12px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);transition:.15s;}
+        .bl-btn{font-family:'DM Sans';font-weight:600;font-size:13px;cursor:pointer;border-radius:7px;padding:9px 12px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);transition:.15s;}
         .bl-btn:hover{background:var(--crust2);border-color:var(--crust2);} .bl-btn.block{width:100%;}
         /* planner */
         .bl-types{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
         @media (max-width:760px){.bl-types{grid-template-columns:1fr;}}
         .bl-type{border:1.5px solid var(--line);border-radius:12px;padding:14px;background:var(--cream);min-width:0;overflow:hidden;box-shadow:0 2px 10px rgba(26,15,7,.05);}
         .bl-card-hd{display:flex;justify-content:space-between;align-items:center;background:var(--chrome2);margin:-14px -14px 12px;padding:11px 14px;border-radius:0;}
-        .bl-card-hd .cardno{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.5px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
-        .bl-rmcard{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:#fca5a5;background:none;border:none;cursor:pointer;padding:3px 4px;border-radius:5px;}
+        .bl-card-hd .cardno{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
+        .bl-rmcard{font-family:'DM Sans';font-size:11px;color:#fca5a5;background:none;border:none;cursor:pointer;padding:3px 4px;border-radius:5px;}
         .bl-rmcard:hover{background:rgba(255,100,100,.15);}
         .bl-orders{display:flex;gap:10px;margin-bottom:12px;}
         .bl-orders>div{flex:1;display:flex;flex-direction:column;gap:4px;}
-        .bl-orders label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .bl-orders select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
-        .bl-addrec{display:block;width:100%;margin-top:14px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:var(--white);border:1.5px dashed var(--crust);border-radius:9px;cursor:pointer;}
+        .bl-orders label{font-size:11px;color:var(--ink2);font-family:'DM Sans';}
+        .bl-orders select{font-family:'DM Sans';font-size:14px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);}
+        .bl-addrec{display:block;width:100%;margin-top:14px;padding:11px;font-family:'DM Sans';font-size:14px;font-weight:600;color:var(--crust2);background:#fff;border:1.5px dashed var(--crust);border-radius:9px;cursor:pointer;}
         .bl-addrec:hover{background:var(--paper2);}
-        .bl-calnote{flex-basis:100%;width:100%;margin-top:4px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;line-height:1.4;padding:8px 10px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);resize:vertical;box-sizing:border-box;}
+        .bl-calnote{flex-basis:100%;width:100%;margin-top:4px;font-family:'DM Sans';font-size:12.5px;line-height:1.4;padding:8px 10px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);resize:vertical;box-sizing:border-box;}
         .bl-calnote::placeholder{color:var(--ink2);opacity:.7;}
-        .bl-ordbadge{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);background:var(--paper2);padding:2px 6px;border-radius:5px;font-weight:600;}
+        .bl-ordbadge{font-style:normal;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--crust2);background:var(--paper2);padding:2px 6px;border-radius:5px;font-weight:600;}
         .bl-bakesum{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px;}
-        .bl-bakesum>div{flex:1;min-width:88px;border:1.5px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--tint);display:flex;flex-direction:column;gap:2px;}
-        .bl-bakesum .v{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;color:var(--crust2);}
-        .bl-bakesum .l{font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);}
-        .bl-preheat{font-size:14px;color:var(--ink2);background:var(--tint);border:1px solid #f0d6b0;border-radius:8px;padding:9px 12px;margin-bottom:12px;}
-        .bl-preheat b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);}
+        .bl-bakesum>div{flex:1;min-width:88px;border:1.5px solid var(--line);border-radius:9px;padding:10px 12px;background:#fffdf8;display:flex;flex-direction:column;gap:2px;}
+        .bl-bakesum .v{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:18px;color:var(--crust2);}
+        .bl-bakesum .l{font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);}
+        .bl-preheat{font-size:12.5px;color:var(--ink2);background:#fff4e6;border:1px solid #f0d6b0;border-radius:8px;padding:9px 12px;margin-bottom:12px;}
+        .bl-preheat b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--crust2);}
         .bl-loads{display:flex;flex-direction:column;gap:0;}
-        .bl-recover{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);text-align:center;padding:5px 0;opacity:.8;}
-        .bl-load{display:flex;gap:12px;align-items:stretch;border:1.5px solid var(--line);border-radius:9px;background:var(--tint);padding:11px 13px;}
-        .bl-load .lo-no{flex:none;width:30px;height:30px;border-radius:50%;background:var(--crust);color:var(--paper);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;}
+        .bl-recover{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);text-align:center;padding:5px 0;opacity:.8;}
+        .bl-load{display:flex;gap:12px;align-items:stretch;border:1.5px solid var(--line);border-radius:9px;background:#fffdf8;padding:11px 13px;}
+        .bl-load .lo-no{flex:none;width:30px;height:30px;border-radius:50%;background:var(--crust);color:var(--paper);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;}
         .bl-load .lo-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:7px;}
         .bl-load .lo-hd{display:flex;align-items:baseline;gap:10px;}
         .bl-load .lo-nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);}
-        .bl-load .lo-n{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .bl-load .lo-temp{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;color:#a8401a;}
+        .bl-load .lo-n{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);}
+        .bl-load .lo-temp{margin-left:auto;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;font-size:13px;color:#a8401a;}
         .bl-load .lo-bar{display:flex;height:9px;border-radius:5px;overflow:hidden;background:var(--paper2);}
         .bl-load .lo-bar .seg.steam{background:repeating-linear-gradient(45deg,#c47a3a,#c47a3a 5px,#b86c2c 5px,#b86c2c 10px);}
         .bl-load .lo-bar .seg.vent{background:#e2cda3;}
-        .bl-load .lo-times{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--ink2);}
-        .bl-load .lo-times b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);}
-        .bl-load .lo-times .vent{color:#a8401a;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;}
+        .bl-load .lo-times{display:flex;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--ink2);}
+        .bl-load .lo-times b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--crust2);}
+        .bl-load .lo-times .vent{color:#a8401a;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;}
         .bl-pool{border:1.5px solid var(--line);border-radius:9px;background:var(--paper2);padding:12px 14px;margin:16px 0 18px;}
-        .bl-pool-hd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin-bottom:8px;}
+        .bl-pool-hd{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin-bottom:8px;}
         .bl-pool-row{display:flex;align-items:baseline;gap:10px;padding:5px 0;border-top:1px dashed var(--line);}
         .bl-pool-row:first-of-type{border-top:none;}
         .bl-pool-row .pr-nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);flex:1;min-width:0;}
-        .bl-pool-row .pr-fig{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .bl-pool-row .pr-rem{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);min-width:118px;text-align:right;}
+        .bl-pool-row .pr-fig{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2);}
+        .bl-pool-row .pr-rem{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;font-weight:600;color:var(--crust2);min-width:118px;text-align:right;}
         .bl-pool-row .pr-rem.done{color:#3a7d44;} .bl-pool-row .pr-rem.over{color:var(--alert);}
         .bl-pool-row.over .pr-nm{color:var(--alert);}
         .bl-mixday{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;}
         .bl-mixday-field{display:flex;flex-direction:column;gap:6px;}
-        .bl-mixday-field label{font-size:14px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);font-weight:700;}
-        .bl-mixday-field input{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);color:var(--ink);}
-        .bl-mixday-note{font-size:14px;color:var(--ink2);margin:0;max-width:340px;line-height:1.5;}
+        .bl-mixday-field label{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);font-weight:700;}
+        .bl-mixday-field input{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);color:var(--ink);}
+        .bl-mixday-note{font-size:13px;color:var(--ink2);margin:0;max-width:340px;line-height:1.5;}
         .bl-mixday-note strong{color:var(--ink);font-weight:600;}
         @media(max-width:600px){.bl-mixday{gap:12px;}.bl-mixday-note{max-width:none;}}
-        .bl-session{border:1.5px solid var(--line);border-radius:11px;background:var(--tint);padding:14px;margin-bottom:14px;}
+        .bl-session{border:1.5px solid var(--line);border-radius:11px;background:#fffdf8;padding:14px;margin-bottom:14px;}
         .bl-session-hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1.5px solid var(--line);}
         .bl-session-hd .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:18px;color:var(--ink);}
         .bl-session-hd .ss-start{display:flex;align-items:center;gap:6px;}
-        .bl-session-hd .ss-start label{font-size:14px;color:var(--ink2);}
+        .bl-session-hd .ss-start label{font-size:12px;color:var(--ink2);}
         .bl-session-hd .bl-rmcard{margin-left:auto;}
         .bl-alloc{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;}
         .bl-alloc .al-cell{display:flex;flex-direction:column;gap:4px;width:108px;}
-        .bl-alloc .al-cell label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-alloc .al-cell input{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 9px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);}
-        .bl-sessempty{font-size:14px;color:var(--ink2);opacity:.7;padding:4px 0 6px;}
+        .bl-alloc .al-cell label{font-size:11px;color:var(--ink2);font-family:'DM Sans';white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .bl-alloc .al-cell input{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:7px 9px;border:1.5px solid var(--line);border-radius:7px;background:#fff;}
+        .bl-sessempty{font-size:13px;color:var(--ink2);opacity:.7;padding:4px 0 6px;}
         .bl-sesslist{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
         .bl-rec-sessions{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);}
         .bl-sess-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #f3ece0;}
         .bl-sess-row:last-of-type{border-bottom:none;}
-        .bl-sess-row .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--crust2);min-width:72px;}
-        .bl-sess-row input[type="date"]{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
-        .bl-sess-row .ss-lv-auto{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;color:var(--crust2);}
+        .bl-sess-row .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:13px;color:var(--crust2);min-width:72px;}
+        .bl-sess-row input[type="date"]{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);}
+        .bl-sess-row .ss-lv-auto{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:14px;color:var(--crust2);}
         .bl-sess-row .ss-lv{width:58px;}
-        .bl-sess-row .ss-lvu{font-size:14px;color:var(--ink2);}
+        .bl-sess-row .ss-lvu{font-size:12px;color:var(--ink2);}
         .bl-sess-row.over .ss-no,.bl-sess-row.over .ss-lv-auto{color:var(--alert);}
-        .bl-addrow{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:transparent;border:1.5px dashed var(--crust);border-radius:7px;padding:6px 12px;cursor:pointer;margin-top:8px;}
+        .bl-addrow{font-family:'DM Sans';font-size:13px;font-weight:600;color:var(--crust2);background:transparent;border:1.5px dashed var(--crust);border-radius:7px;padding:6px 12px;cursor:pointer;margin-top:8px;}
         .bl-addrow:hover{background:var(--paper2);}
         .bl-date-schedules{display:flex;flex-direction:column;gap:16px;margin-top:16px;}
         .bl-datesect{border:1.5px solid var(--line);border-radius:9px;overflow:hidden;}
         .bl-datesect-hd{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:10px 14px;background:var(--paper2);border-bottom:1.5px solid var(--line);}
-        .bl-datesect-hd .ds-date{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:15px;color:var(--crust2);}
+        .bl-datesect-hd .ds-date{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:15px;color:var(--crust2);}
         .bl-datesect-hd .ss-start{display:flex;align-items:center;gap:6px;margin-left:auto;}
-        .bl-datesect-hd .ss-start label{font-size:14px;color:var(--ink2);}
+        .bl-datesect-hd .ss-start label{font-size:12px;color:var(--ink2);}
         .bl-datesect .bl-preheat{margin:10px 14px 6px;border-radius:7px;}
         .bl-datesect .bl-loads{padding:0 10px 10px;display:flex;flex-direction:column;gap:8px;}
         .bl-sessrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
         .bl-sessrow .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);min-width:84px;}
-        .bl-session-hd .ss-date{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;background:var(--paper2);border-radius:7px;padding:7px 11px;}
-        .dc-bake{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .pf-card{max-width:640px;}
-        .pf-row{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line);cursor:pointer;min-height:44px;}
-        .pf-row input{width:22px;height:22px;margin-top:2px;flex:none;}
-        .pf-row.dis{opacity:.5;cursor:default;}
-        .pf-txt b{display:block;font-size:15px;}
-        .pf-txt small{display:block;font-size:14px;color:var(--ink2);margin-top:2px;line-height:1.4;}
-        .bl-slide{position:relative;display:flex;background:var(--seg);border-radius:12px;padding:4px;margin:0 0 18px;max-width:560px;}
-        .bl-slide-thumb{position:absolute;top:4px;bottom:4px;background:var(--chrome);border-radius:10px;transition:left .22s cubic-bezier(.3,.7,.2,1);}
-        .bl-slide button{position:relative;flex:1;height:44px;border:none;background:transparent;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:16px;font-weight:600;color:var(--ink2);cursor:pointer;border-radius:10px;transition:color .18s;}
-        .bl-slide button.on{color:var(--chrome-t);}
-        @media (prefers-reduced-motion:reduce){.bl-slide-thumb{transition:none;}}
+        .bl-session-hd .ss-date{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;color:var(--crust2);font-weight:600;background:var(--paper2);border-radius:7px;padding:7px 11px;}
+        .dc-bake{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--crust2);}
+        .bl-home-tabs{display:inline-flex;border:1.5px solid var(--line);border-radius:9px;overflow:hidden;}
+        .bl-home-tabs button{font-family:'DM Sans';font-size:13px;font-weight:600;padding:9px 18px;border:none;background:var(--cream);color:var(--ink2);cursor:pointer;}
+        .bl-home-tabs button.on{background:var(--chrome2);color:var(--chrome-t);}
         .bl-starter{max-width:760px;}
         .bl-st-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;background:var(--chrome2);border-radius:14px;padding:18px 20px;margin-bottom:18px;}
         .bl-st-name{font-family:'Fraunces',serif;font-weight:600;font-size:26px;color:var(--chrome-t);line-height:1;}
-        .bl-st-est{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;margin-top:7px;}
+        .bl-st-est{font-family:'DM Sans';font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;margin-top:7px;}
         .bl-st-status{display:flex;align-items:center;gap:10px;background:rgba(245,239,227,.07);border:1px solid rgba(245,239,227,.13);border-radius:10px;padding:9px 14px;}
         .bl-st-status .sts-dot{width:11px;height:11px;border-radius:50%;flex:none;}
         .bl-st-status .sts-text{display:flex;flex-direction:column;line-height:1.25;}
-        .bl-st-status .sts-text b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--chrome-t);}
-        .bl-st-status .sts-text span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
+        .bl-st-status .sts-text b{font-family:'DM Sans';font-size:13px;color:var(--chrome-t);}
+        .bl-st-status .sts-text span{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--chrome-m);}
         .bl-st-status.fresh .sts-dot{background:#6fae54;box-shadow:0 0 0 3px rgba(111,174,84,.25);}
         .bl-st-status.due .sts-dot{background:#d9a93b;box-shadow:0 0 0 3px rgba(217,169,59,.25);}
         .bl-st-status.overdue .sts-dot{background:#cf5347;box-shadow:0 0 0 3px rgba(207,83,71,.25);}
         .bl-st-panel{background:var(--cream);border:1.5px solid var(--line);border-radius:12px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-st-panel h3{font-family:'Fraunces',serif;font-size:19px;margin:0 0 13px;font-weight:600;display:flex;align-items:center;gap:9px;}
-        .bl-st-panel h3::before{content:'◆';font-size:14px;color:var(--crust);}
+        .bl-st-panel h3::before{content:'◆';font-size:9px;color:var(--crust);}
         .bl-st-feedtop{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px;}
         .bl-st-feedtop .bl-field2{flex:1;min-width:96px;}
-        .bl-st-subhead{font-size:14px;letter-spacing:1.2px;text-transform:uppercase;color:var(--sand);font-weight:600;margin:14px 0 8px;}
+        .bl-st-subhead{font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--sand);font-weight:600;margin:14px 0 8px;}
         .bl-st-recipe{background:var(--chrome2);border-radius:11px;padding:14px 16px;margin-top:14px;}
         .bl-st-recipe .str-hd{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--chrome-t);margin-bottom:9px;}
-        .bl-st-recipe .str-row{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(245,239,227,.1);font-size:14px;color:var(--chrome-m);}
+        .bl-st-recipe .str-row{display:flex;justify-content:space-between;align-items:baseline;padding:5px 0;border-bottom:1px solid rgba(245,239,227,.1);font-size:13px;color:var(--chrome-m);}
         .bl-st-recipe .str-row:last-child{border-bottom:none;}
-        .bl-st-recipe .str-row b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-t);font-weight:600;}
-        .bl-st-recipe .str-row.sub{padding-left:14px;font-size:14px;opacity:.85;}
+        .bl-st-recipe .str-row b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;color:var(--chrome-t);font-weight:600;}
+        .bl-st-recipe .str-row.sub{padding-left:14px;font-size:12px;opacity:.85;}
         .bl-st-recipe .str-row.sub span::before{content:'└ ';opacity:.5;}
         .bl-st-recipe .str-row.tot{margin-top:3px;border-top:1.5px solid rgba(245,239,227,.2);padding-top:8px;}
         .bl-st-recipe .str-row.tot b{font-size:15px;color:var(--crust);}
-        .bl-st-fridgenote{font-size:14px;color:var(--ink2);line-height:1.5;margin-top:12px;background:var(--tint-c);border-radius:8px;padding:10px 12px;}
-        .bl-st-inline-num{width:50px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;margin-left:4px;}
-        .bl-feed-btn{align-self:flex-end;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--chrome-t);background:var(--crust);border:none;border-radius:8px;padding:9px 16px;cursor:pointer;height:fit-content;}
+        .bl-st-fridgenote{font-size:12px;color:var(--ink2);line-height:1.5;margin-top:12px;background:#eaf1f8;border-radius:8px;padding:10px 12px;}
+        .bl-st-inline-num{width:50px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;margin-left:4px;}
+        .bl-feed-btn{align-self:flex-end;font-family:'DM Sans';font-size:13px;font-weight:600;color:var(--chrome-t);background:var(--crust);border:none;border-radius:8px;padding:9px 16px;cursor:pointer;height:fit-content;}
         .bl-feed-btn:hover{background:var(--crust2);}
-        .bl-st-caltext{font-size:14px;color:var(--ink2);line-height:1.4;margin-bottom:6px;}
+        .bl-st-caltext{font-size:12px;color:var(--ink2);line-height:1.4;margin-bottom:6px;}
         .bl-st-cal{display:flex;flex-direction:column;gap:7px;margin-bottom:8px;}
-        .bl-subhead{font-size:14px;letter-spacing:1.2px;text-transform:uppercase;color:var(--sand);font-weight:600;margin:14px 0 7px;}
+        .bl-subhead{font-size:10px;letter-spacing:1.2px;text-transform:uppercase;color:var(--sand);font-weight:600;margin:14px 0 7px;}
         .bl-lev-sh{display:flex;align-items:center;gap:8px;}
-        .bl-lev-starter{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;letter-spacing:.5px;color:var(--crust);}
+        .bl-lev-starter{font-family:'DM Sans';font-size:10px;font-weight:600;letter-spacing:.5px;color:var(--crust);}
         .bl-lev-section{border:1.5px solid var(--passive-line);border-radius:10px;padding:12px;background:var(--paper);margin-bottom:4px;}
         .bl-lev-section .bl-fixed{margin-bottom:10px;}
         .bl-lev-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:10px;}
         @media (max-width:600px){.bl-lev-grid{grid-template-columns:1fr 1fr;}}
         .bl-lev-grid .wrap2{display:flex;align-items:center;gap:4px;}
         .bl-lev-grid .wrap2 input{width:100%;}
-        .bl-lev-grid .wrap2 .pc{font-size:14px;color:var(--ink2);}
+        .bl-lev-grid .wrap2 .pc{font-size:12px;color:var(--ink2);}
         .bl-lev-exp{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;}
-        .bl-lev-exp label{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--sand);font-weight:600;}
-        .bl-lev-expnote{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:7px;background:var(--cream);color:var(--ink);width:100%;}
-        .bl-lev-hint{font-size:14px;color:var(--ink2);line-height:1.4;font-style:italic;}
+        .bl-lev-exp label{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--sand);font-weight:600;}
+        .bl-lev-expnote{font-family:'DM Sans';font-size:13px;padding:8px 10px;border:1.5px solid var(--line);border-radius:7px;background:var(--cream);color:var(--ink);width:100%;}
+        .bl-lev-hint{font-size:11px;color:var(--ink2);line-height:1.4;font-style:italic;}
         .bl-rec-title{font-family:'Fraunces',serif;font-weight:600;font-size:18px;color:var(--ink);line-height:1.2;}
-        .bl-rec-none{font-style:italic;font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:400;}
-        .bl-loadsel-core{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper2);color:var(--crust2);width:100%;}
-        .bl-remix-btn{width:100%;margin-top:12px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust);background:var(--white);border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
+        .bl-rec-none{font-style:italic;font-size:14px;color:var(--ink2);font-family:'DM Sans';font-weight:400;}
+        .bl-loadsel-core{font-family:'DM Sans';font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper2);color:var(--crust2);width:100%;}
+        .bl-remix-btn{width:100%;margin-top:12px;padding:11px;font-family:'DM Sans';font-size:14px;font-weight:600;color:var(--crust);background:#fff;border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
         .bl-remix-btn:hover{background:var(--paper2);}
         .bl-builder-list{display:flex;flex-direction:column;gap:4px;}
         .bl-builder-sh{margin:12px 0 8px;}
@@ -3028,84 +2720,84 @@ export default function App() {
         .brc-band .brc-name{font-family:'Fraunces',serif;font-weight:600;font-size:17px;color:var(--chrome-t);padding-right:26px;}
         .bl-recipe-card.remix .brc-band{background:#2a1840;}
         .brc-body{padding:10px 14px 12px;display:flex;flex-direction:column;gap:3px;}
-        .brc-body .brc-meta{font-size:14px;color:var(--ink2);line-height:1.4;}
+        .brc-body .brc-meta{font-size:11.5px;color:var(--ink2);line-height:1.4;}
         .brc-body .brc-acts{display:flex;gap:6px;margin-top:6px;}
         .bl-recipe-card .brc-del{position:absolute;top:9px;right:9px;width:24px;height:24px;border:none;background:transparent;color:var(--chrome-m);font-size:15px;cursor:pointer;border-radius:4px;}
         .bl-recipe-card .brc-del:hover{background:rgba(255,100,100,.2);color:#fca5a5;}
-        .bl-recipe-card .brc-promote{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:7px;padding:5px 10px;cursor:pointer;}
+        .bl-recipe-card .brc-promote{font-family:'DM Sans';font-size:12px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:7px;padding:5px 10px;cursor:pointer;}
         .bl-re-hd{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1.5px solid var(--line);}
         .bl-re-title{font-family:'Fraunces',serif;font-weight:600;font-size:20px;color:var(--ink);}
-        .bl-helpbtn{width:100%;margin-top:10px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:var(--white);border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
-        .help-overlay{--cream:var(--tint);--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);position:fixed;inset:0;z-index:300;background:rgba(26,15,7,.5);display:flex;align-items:flex-end;justify-content:center;}
+        .bl-helpbtn{width:100%;margin-top:10px;padding:11px;font-family:'DM Sans';font-size:14px;font-weight:600;color:var(--crust2);background:#fff;border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
+        .help-overlay{--cream:#fffdf8;--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;font-family:'DM Sans',system-ui,sans-serif;color:var(--ink);position:fixed;inset:0;z-index:300;background:rgba(26,15,7,.5);display:flex;align-items:flex-end;justify-content:center;}
         .help-sheet{width:100%;max-width:680px;height:min(90vh,780px);background:var(--cream);border-radius:16px 16px 0 0;display:flex;flex-direction:column;box-shadow:0 -8px 40px rgba(0,0,0,.3);overflow:hidden;}
         @media (min-width:760px){.help-overlay{align-items:center;}.help-sheet{border-radius:16px;height:min(82vh,740px);}}
-        .help-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#2a1c10;color:var(--tint);}
+        .help-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#2a1c10;color:#f5efe3;}
         .help-title{flex:1;min-width:0;display:flex;flex-direction:column;}
         .help-title b{font-family:'Fraunces',serif;font-size:17px;}
-        .help-title span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .help-hd button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--tint);background:rgba(245,239,227,.14);border:none;border-radius:8px;padding:8px 12px;cursor:pointer;}
+        .help-title span{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .help-hd button{font-family:'DM Sans';font-size:13px;font-weight:600;color:#f5efe3;background:rgba(245,239,227,.14);border:none;border-radius:8px;padding:8px 12px;cursor:pointer;}
         .help-hd .help-x{font-size:20px;line-height:1;padding:6px 12px;}
         .help-list{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:10px;-webkit-overflow-scrolling:touch;}
         .help-empty p{margin:0 0 12px;font-size:14px;color:var(--ink2);line-height:1.45;}
         .help-chips{display:flex;flex-wrap:wrap;gap:8px;}
-        .help-chips button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:9px 13px;border:1.5px solid var(--crust);background:var(--white);color:var(--crust2);border-radius:999px;cursor:pointer;}
+        .help-chips button{font-family:'DM Sans';font-size:13.5px;font-weight:600;padding:9px 13px;border:1.5px solid var(--crust);background:#fff;color:var(--crust2);border-radius:999px;cursor:pointer;}
         .help-msg{max-width:92%;padding:10px 13px;border-radius:14px;font-size:15px;line-height:1.45;word-wrap:break-word;overflow-wrap:anywhere;}
         .help-msg p{margin:0 0 8px;} .help-msg p:last-child{margin-bottom:0;} .help-msg ul{margin:0 0 8px;padding-left:20px;} .help-msg li{margin-bottom:3px;}
-        .help-msg.user{align-self:flex-end;background:var(--crust2);color:var(--on-ink);border-bottom-right-radius:4px;}
-        .help-msg.assistant{align-self:flex-start;background:var(--white);border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:4px;}
+        .help-msg.user{align-self:flex-end;background:var(--crust2);color:#fff;border-bottom-right-radius:4px;}
+        .help-msg.assistant{align-self:flex-start;background:#fff;border:1px solid var(--line);color:var(--ink);border-bottom-left-radius:4px;}
         .help-think{color:var(--ink2);font-style:italic;}
-        .help-err{align-self:stretch;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:14px;color:var(--alert);background:#fdecea;border-radius:10px;padding:10px 12px;}
-        .help-err button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;border:none;background:var(--alert);color:var(--on-ink);border-radius:8px;padding:7px 12px;cursor:pointer;flex:none;}
-        .help-foot{border-top:1px solid var(--line);padding:8px 12px 12px;background:var(--tint);}
-        .help-note{font-size:14px;color:var(--ink2);margin-bottom:6px;}
+        .help-err{align-self:stretch;display:flex;gap:10px;align-items:center;justify-content:space-between;font-size:13.5px;color:#b3261e;background:#fdecea;border-radius:10px;padding:10px 12px;}
+        .help-err button{font-family:'DM Sans';font-weight:600;font-size:13px;border:none;background:#b3261e;color:#fff;border-radius:8px;padding:7px 12px;cursor:pointer;flex:none;}
+        .help-foot{border-top:1px solid var(--line);padding:8px 12px 12px;background:#faf7f0;}
+        .help-note{font-size:11.5px;color:var(--ink2);margin-bottom:6px;}
         .help-photochip{display:inline-flex;align-items:flex-start;gap:4px;margin-bottom:6px;}
         .help-photochip img{height:56px;width:auto;border-radius:8px;border:1px solid var(--line);}
-        .help-photochip button{border:none;background:var(--alert);color:var(--on-ink);border-radius:50%;width:22px;height:22px;line-height:1;cursor:pointer;font-size:14px;}
+        .help-photochip button{border:none;background:#b3261e;color:#fff;border-radius:50%;width:22px;height:22px;line-height:1;cursor:pointer;font-size:14px;}
         .help-row{display:flex;gap:8px;align-items:flex-end;}
-        .help-photo{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;border:1.5px solid var(--line);border-radius:10px;background:var(--white);cursor:pointer;}
+        .help-photo{flex:none;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;border:1.5px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;}
         .help-photo input{display:none;}
-        .help-input{flex:1;min-width:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;resize:none;background:var(--white);color:var(--ink);box-sizing:border-box;}
-        .help-send{flex:none;height:44px;padding:0 18px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:15px;font-weight:700;color:var(--on-ink);background:var(--crust2);border:none;border-radius:10px;cursor:pointer;}
+        .help-input{flex:1;min-width:0;font-family:'DM Sans';font-size:16px;padding:10px 12px;border:1.5px solid var(--line);border-radius:10px;resize:none;background:#fff;color:var(--ink);box-sizing:border-box;}
+        .help-send{flex:none;height:44px;padding:0 18px;font-family:'DM Sans';font-size:15px;font-weight:700;color:#fff;background:var(--crust2);border:none;border-radius:10px;cursor:pointer;}
         .help-send:disabled,.help-input:disabled{opacity:.5;cursor:default;}
         @media print { .help-overlay { display: none !important; } }
         .bl-cap.bl-equip{flex-direction:column;align-items:stretch;}
         .eq-pick{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;width:100%;}
-        .bl-cap.bl-equip .bl-field{width:290px;max-width:100%;} .bl-equip .bl-field select{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:15px;padding:9px 10px;border:1.5px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);}
+        .bl-cap.bl-equip .bl-field{width:290px;max-width:100%;} .bl-equip .bl-field select{width:100%;font-family:'DM Sans';font-size:15px;padding:9px 10px;border:1.5px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);}
         .eq-notes{display:flex;flex-direction:column;gap:5px;align-items:flex-start;}
-        .eq-warn{color:var(--alert);font-size:14px;font-weight:600;}
+        .eq-warn{color:#b3261e;font-size:12.5px;font-weight:600;}
         .eq-bakenote{flex-basis:100%;}
-        .eq-link{border:none;background:none;padding:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;color:var(--crust2);text-decoration:underline;cursor:pointer;}
-        .eq-ro{flex:1 1 260px;} .eq-roval{font-size:14px;color:var(--ink);line-height:1.4;padding-top:2px;} .eq-roval span{color:var(--ink2);font-size:14px;}
+        .eq-link{border:none;background:none;padding:0;font-family:'DM Sans';font-size:12.5px;font-weight:700;color:var(--crust2);text-decoration:underline;cursor:pointer;}
+        .eq-ro{flex:1 1 260px;} .eq-roval{font-size:13px;color:var(--ink);line-height:1.4;padding-top:2px;} .eq-roval span{color:var(--ink2);font-size:11.5px;}
         .eq-h{font-family:'Fraunces',serif;font-size:22px;margin:4px 0 6px;color:var(--ink);} .eq-sub{font-family:'Fraunces',serif;font-size:16px;margin:18px 0 8px;color:var(--crust2);}
-        .eq-intro{font-size:14px;color:var(--ink2);line-height:1.45;margin:0 0 6px;max-width:640px;}
-        .eq-card{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;border:1.5px solid var(--line);border-radius:12px;background:var(--tint);padding:12px 14px;margin-bottom:10px;}
+        .eq-intro{font-size:13px;color:var(--ink2);line-height:1.45;margin:0 0 6px;max-width:640px;}
+        .eq-card{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;border:1.5px solid var(--line);border-radius:12px;background:#fffdf8;padding:12px 14px;margin-bottom:10px;}
         .eq-card .bl-field{margin:0;width:150px;} .eq-card .eq-name{width:240px;max-width:100%;}
         .eq-card .bl-field input{width:100%;box-sizing:border-box;}
-        .eq-del{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 12px;border:1.5px solid var(--line);background:var(--white);color:var(--ink2);border-radius:8px;cursor:pointer;}
-        .eq-del.armed{background:var(--alert);border-color:var(--alert);color:var(--on-ink);}
+        .eq-del{margin-left:auto;font-family:'DM Sans';font-size:12.5px;font-weight:600;padding:8px 12px;border:1.5px solid var(--line);background:#fff;color:var(--ink2);border-radius:8px;cursor:pointer;}
+        .eq-del.armed{background:#b3261e;border-color:#b3261e;color:#fff;}
         .bl-lev-sugar{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;align-items:flex-end;}
         .bl-lev-sugar .bl-field2{flex:1 1 200px;min-width:0;}
         .bl-lev-sugar .bl-sub-note{display:block;margin-left:0;}
-        .bl-lev-sugar .ing-name{font-family:'Hanken Grotesk',sans-serif;font-size:14px;padding:9px 10px;}
+        .bl-lev-sugar .ing-name{font-family:'DM Sans',sans-serif;font-size:14px;padding:9px 10px;}
         .bl-lev-sugar .wrap2{display:flex;align-items:center;gap:6px;}
         .when-end{display:flex;align-items:center;gap:6px;flex:0 1 192px;min-width:0;}
-        .when-sel{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:6px 6px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);flex:1 1 auto;min-width:0;}
-        .bl-when{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;color:var(--crust2);}
+        .when-sel{font-family:'DM Sans';font-size:12px;padding:6px 6px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);flex:1 1 auto;min-width:0;}
+        .bl-when{font-style:normal;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;font-weight:700;color:var(--crust2);}
         .bl-eggnote{font-style:normal;font-weight:400;color:var(--ink2);font-size:.88em;}
-        .bl-ai-recipe{margin-bottom:18px;border:1.5px solid var(--line);border-radius:10px;background:var(--tint);overflow:hidden;}
-        .bl-ai-recipe-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:11px 14px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:transparent;border:none;cursor:pointer;text-align:left;}
+        .bl-ai-recipe{margin-bottom:18px;border:1.5px solid var(--line);border-radius:10px;background:#faf7f0;overflow:hidden;}
+        .bl-ai-recipe-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:11px 14px;font-family:'DM Sans';font-size:13.5px;font-weight:600;color:var(--crust2);background:transparent;border:none;cursor:pointer;text-align:left;}
         .bl-ai-dot{width:7px;height:7px;border-radius:50%;background:var(--crust);flex:none;}
         .bl-ai-recipe-body{padding:0 14px 14px;display:flex;flex-direction:column;gap:9px;}
-        .bl-ai-recipe-input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:9px 11px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);resize:vertical;box-sizing:border-box;}
+        .bl-ai-recipe-input{width:100%;font-family:'DM Sans';font-size:13.5px;padding:9px 11px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);resize:vertical;box-sizing:border-box;}
         .bl-ai-recipe-actions{display:flex;align-items:center;gap:10px;}
-        .bl-ai-recipe-error{font-size:14px;color:var(--alert);}
+        .bl-ai-recipe-error{font-size:12.5px;color:#b3261e;}
         .bl-ai-recipe-preview{display:flex;flex-direction:column;gap:9px;padding-top:9px;border-top:1px dashed var(--line);}
-        .bl-ai-recipe-rationale{font-size:14px;color:var(--ink);line-height:1.5;}
+        .bl-ai-recipe-rationale{font-size:13px;color:var(--ink);line-height:1.5;}
         .bl-ai-recipe-summary{font-family:'Fraunces',serif;font-size:14px;font-weight:600;color:var(--crust2);}
-        .bl-ai-recipe-note{font-size:14px;color:var(--ink2);}
+        .bl-ai-recipe-note{font-size:11.5px;color:var(--ink2);}
         .bl-ai-recipe-confirm{display:flex;gap:10px;align-items:center;}
         .bl-ai-recipe-diff{display:flex;flex-direction:column;gap:5px;}
-        .bl-ai-diff-row{display:flex;align-items:baseline;gap:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;flex-wrap:wrap;}
+        .bl-ai-diff-row{display:flex;align-items:baseline;gap:8px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;flex-wrap:wrap;}
         .bl-ai-diff-field{font-weight:700;color:var(--ink);min-width:90px;}
         .bl-ai-diff-before{color:var(--ink2);text-decoration:line-through;}
         .bl-ai-diff-arrow{color:var(--ink2);}
@@ -3113,107 +2805,107 @@ export default function App() {
         .bl-re-form{display:flex;flex-direction:column;gap:10px;}
         .bl-re-row{display:flex;gap:10px;flex-wrap:wrap;}
         .bl-re-row .bl-field2{width:120px;flex:1;}
-        .bl-re-name-input{width:100%;font-family:'Fraunces',serif;font-weight:600;font-size:18px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);}
-        .bl-promote-btn{padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:9px;cursor:pointer;}
+        .bl-re-name-input{width:100%;font-family:'Fraunces',serif;font-weight:600;font-size:18px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);}
+        .bl-promote-btn{padding:11px;font-family:'DM Sans';font-size:14px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:9px;cursor:pointer;}
         .bl-ing-manager{display:flex;flex-direction:column;gap:6px;}
         .bl-ing-list{display:flex;flex-direction:column;gap:4px;}
-        .bl-ing-row{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--tint);border:1px solid var(--line);border-radius:7px;}
-        .bl-ing-row .ir-kind{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;}
+        .bl-ing-row{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#fffdf8;border:1px solid var(--line);border-radius:7px;}
+        .bl-ing-row .ir-kind{font-family:'DM Sans';font-size:10px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;}
         .bl-ing-row .ir-kind.flr{background:var(--paper2);color:var(--crust2);}
         .bl-ing-row .ir-kind.inc{background:#e7eef0;color:#3a6b80;}
         .bl-ing-kindtoggle{display:inline-flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden;flex:none;}
-        .bl-ing-kindtoggle button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 12px;border:none;background:var(--cream);color:var(--ink2);cursor:pointer;}
+        .bl-ing-kindtoggle button{font-family:'DM Sans';font-size:12px;font-weight:600;padding:8px 12px;border:none;background:var(--cream);color:var(--ink2);cursor:pointer;}
         .bl-ing-kindtoggle button.on{background:var(--chrome2);color:var(--chrome-t);}
-        .bl-ing-row .ir-name{flex:1;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink);}
-        .bl-ing-row .ir-price{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
+        .bl-ing-row .ir-name{flex:1;font-family:'DM Sans';font-size:14px;color:var(--ink);}
+        .bl-ing-row .ir-price{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--crust2);}
         .bl-ing-add{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center;}
-        .bl-ing-input{flex:1;min-width:140px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);}
+        .bl-ing-input{flex:1;min-width:140px;font-family:'DM Sans';font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);}
         .bl-ingwrap{position:relative;display:flex;align-items:center;flex:1;min-width:0;}
         .bl-ingwrap .ing-name{flex:1;min-width:0;width:100%;padding-right:30px;}
-        .bl-ingdrop-btn{position:absolute;right:4px;width:24px;height:100%;border:none;background:transparent;color:var(--ink2);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;}
-        .bl-ingdrop{position:absolute;top:100%;left:0;right:0;z-index:200;background:var(--white);border:1.5px solid var(--crust);border-radius:8px;box-shadow:0 6px 18px rgba(42,29,18,.14);max-height:280px;overflow-y:auto;margin-top:3px;}
-        .bl-ingdrop-grp{padding:6px 12px 3px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.4px;text-transform:uppercase;color:var(--crust2);font-weight:700;background:var(--paper);border-top:1px solid var(--line);}
+        .bl-ingdrop-btn{position:absolute;right:4px;width:24px;height:100%;border:none;background:transparent;color:var(--ink2);cursor:pointer;font-size:11px;display:flex;align-items:center;justify-content:center;}
+        .bl-ingdrop{position:absolute;top:100%;left:0;right:0;z-index:200;background:#fff;border:1.5px solid var(--crust);border-radius:8px;box-shadow:0 6px 18px rgba(42,29,18,.14);max-height:280px;overflow-y:auto;margin-top:3px;}
+        .bl-ingdrop-grp{padding:6px 12px 3px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9.5px;letter-spacing:1.4px;text-transform:uppercase;color:var(--crust2);font-weight:700;background:var(--paper);border-top:1px solid var(--line);}
         .bl-ingdrop-grp:first-child{border-top:none;}
-        .bl-ingdrop-item{padding:9px 12px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink);cursor:pointer;}
+        .bl-ingdrop-item{padding:9px 12px;font-family:'DM Sans';font-size:13px;color:var(--ink);cursor:pointer;}
         .bl-ingdrop-item:hover{background:var(--paper2);}
-        .bl-ingdrop-empty{padding:9px 12px;font-size:14px;color:var(--ink2);font-style:italic;}
+        .bl-ingdrop-empty{padding:9px 12px;font-size:12px;color:var(--ink2);font-style:italic;}
         .bl-rec-top{display:grid;grid-template-columns:1fr 64px 78px;gap:8px;align-items:end;margin-bottom:8px;}
         .bl-rec-top.two{grid-template-columns:1fr 120px;}
         .bl-qty{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
-        .bl-qty .nm{flex:1;min-width:0;font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-qty input{width:74px;flex:none;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);text-align:right;}
-        .bl-rec-top label{display:block;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);margin-bottom:3px;}
-        .bl-rec-top select{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 7px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);cursor:pointer;}
-        .bl-rec-top input.n{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:7px 6px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);}
+        .bl-qty .nm{flex:1;min-width:0;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .bl-qty input{width:74px;flex:none;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);text-align:right;}
+        .bl-rec-top label{display:block;font-size:9.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);margin-bottom:3px;}
+        .bl-rec-top select{width:100%;font-family:'DM Sans';font-size:13px;padding:7px 7px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;}
+        .bl-rec-top input.n{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:14px;padding:7px 6px;border:1.5px solid var(--line);border-radius:6px;background:#fff;}
         .bl-rec-name{display:flex;gap:7px;align-items:center;margin-bottom:3px;flex-wrap:wrap;}
-        .bl-loadsel{flex:none;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--paper2);color:var(--crust2);max-width:130px;}
-        .bl-namelabel{display:block;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;margin-bottom:5px;}
-        .bl-rec-name .nm{flex:1 1 100%;min-width:0;font-family:'Fraunces',serif;font-weight:600;font-size:16px;padding:6px 9px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
-        .bl-save{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;padding:8px 13px;border-radius:6px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);cursor:pointer;flex:none;}
+        .bl-loadsel{flex:none;font-family:'DM Sans';font-size:13px;padding:7px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--paper2);color:var(--crust2);max-width:130px;}
+        .bl-namelabel{display:block;font-size:11px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);font-family:'DM Sans';margin-bottom:5px;}
+        .bl-rec-name .nm{flex:1 1 100%;min-width:0;font-family:'Fraunces',serif;font-weight:600;font-size:16px;padding:6px 9px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);}
+        .bl-save{font-family:'DM Sans';font-weight:600;font-size:12px;padding:8px 13px;border-radius:6px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);cursor:pointer;flex:none;}
         .bl-save:hover{background:var(--crust);border-color:var(--crust);}
         .bl-save.saved{background:transparent;color:var(--ink2);border-color:var(--line);cursor:default;}
-        .bl-recmod{font-size:14px;color:var(--crust);font-style:italic;margin-bottom:6px;height:14px;}
-        .bl-subhead{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin:13px 0 7px;}
+        .bl-recmod{font-size:10.5px;color:var(--crust);font-style:italic;margin-bottom:6px;height:14px;}
+        .bl-subhead{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin:13px 0 7px;}
         .ing-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:6px;}
         .ing-row .bl-ingwrap,.liq-row .bl-ingwrap{flex:1 1 130px;min-width:130px;}
-        .ing-name{flex:1;min-width:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
+        .ing-name{flex:1;min-width:0;font-family:'DM Sans';font-size:13px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);}
         .ing-pct{display:flex;align-items:center;width:80px;flex:none;position:relative;}
-        .ing-pct input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 17px 6px 7px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);text-align:right;}
-        .ing-pct em{position:absolute;right:7px;font-style:normal;font-size:14px;color:var(--ink2);pointer-events:none;}
+        .ing-pct input{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:6px 17px 6px 7px;border:1.5px solid var(--line);border-radius:6px;background:#fff;text-align:right;}
+        .ing-pct em{position:absolute;right:7px;font-style:normal;font-size:11px;color:var(--ink2);pointer-events:none;}
         .ing-pct.main{background:var(--paper2);border:1.5px dashed var(--line);border-radius:6px;padding:6px 8px;justify-content:flex-end;gap:4px;white-space:nowrap;overflow:hidden;}
-        .ing-pct.main span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);} .ing-pct.main em{position:static;}
-        .ing-pct.main b{position:absolute;left:6px;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--crust);font-weight:700;}
-        .ing-x{width:28px;height:30px;flex:none;border:1.5px solid var(--line);background:var(--white);border-radius:6px;cursor:pointer;color:var(--ink2);font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;}
-        .ing-x:hover{background:var(--alert);border-color:var(--alert);color:var(--on-ink);} .ing-x.ph{visibility:hidden;cursor:default;}
-        .ing-empty{font-size:14px;color:var(--ink2);font-style:italic;opacity:.7;margin-bottom:6px;}
-        .bl-add{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer;border-radius:6px;padding:5px 11px;border:1.5px dashed var(--crust);background:transparent;color:var(--crust2);margin-top:2px;}
+        .ing-pct.main span{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;font-weight:600;color:var(--crust2);} .ing-pct.main em{position:static;}
+        .ing-pct.main b{position:absolute;left:6px;font-size:7.5px;letter-spacing:.5px;text-transform:uppercase;color:var(--crust);font-weight:700;}
+        .ing-x{width:28px;height:30px;flex:none;border:1.5px solid var(--line);background:#fff;border-radius:6px;cursor:pointer;color:var(--ink2);font-size:15px;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;}
+        .ing-x:hover{background:var(--alert);border-color:var(--alert);color:#fff;} .ing-x.ph{visibility:hidden;cursor:default;}
+        .ing-empty{font-size:11px;color:var(--ink2);font-style:italic;opacity:.7;margin-bottom:6px;}
+        .bl-add{font-family:'DM Sans';font-weight:600;font-size:12px;cursor:pointer;border-radius:6px;padding:5px 11px;border:1.5px dashed var(--crust);background:transparent;color:var(--crust2);margin-top:2px;}
         .bl-add:hover{background:var(--paper2);}
         .bl-fixed{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px 10px;}
-        .bl-fixed .cell label{display:block;font-size:14px;letter-spacing:.3px;color:var(--ink2);margin-bottom:3px;}
+        .bl-fixed .cell label{display:block;font-size:9.5px;letter-spacing:.3px;color:var(--ink2);margin-bottom:3px;}
         .bl-fixed .cell .wrap{position:relative;}
-        .bl-fixed .cell input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:5px 18px 5px 7px;border:1.5px solid var(--line);border-radius:5px;background:var(--white);}
-        .bl-fixed .cell .pc{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:14px;color:var(--ink2);pointer-events:none;}
-        .bl-typesum{margin-top:12px;font-size:14px;color:var(--ink2);line-height:1.5;border-top:1px dashed var(--line);padding-top:9px;}
-        .bl-typesum b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);} .bl-warn{color:var(--alert);font-weight:600;}
+        .bl-fixed .cell input{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:5px 18px 5px 7px;border:1.5px solid var(--line);border-radius:5px;background:#fff;}
+        .bl-fixed .cell .pc{position:absolute;right:6px;top:50%;transform:translateY(-50%);font-size:10px;color:var(--ink2);pointer-events:none;}
+        .bl-typesum{margin-top:12px;font-size:11.5px;color:var(--ink2);line-height:1.5;border-top:1px dashed var(--line);padding-top:9px;}
+        .bl-typesum b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--crust2);} .bl-warn{color:var(--alert);font-weight:600;}
         .bl-cap{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-top:16px;border-top:1.5px solid var(--line);padding-top:14px;}
-        .bl-cap .bl-field{margin:0;width:190px;} .bl-cap .note{font-size:14px;color:var(--ink2);flex:1;min-width:160px;line-height:1.5;}
+        .bl-cap .bl-field{margin:0;width:190px;} .bl-cap .note{font-size:11px;color:var(--ink2);flex:1;min-width:160px;line-height:1.5;}
         .bl-mixwrap{overflow-x:auto;margin-top:16px;border:1.5px solid var(--line);border-radius:9px;}
-        .bl-mixhead{font-family:'Fraunces',serif;font-weight:600;font-size:14px;padding:9px 12px;background:var(--paper2);border-bottom:1.5px solid var(--line);color:var(--crust2);}
-        table.bl-mix{border-collapse:collapse;width:100%;font-size:14px;}
+        .bl-mixhead{font-family:'Fraunces',serif;font-weight:600;font-size:13px;padding:9px 12px;background:var(--paper2);border-bottom:1.5px solid var(--line);color:var(--crust2);}
+        table.bl-mix{border-collapse:collapse;width:100%;font-size:12px;}
         table.bl-mix th,table.bl-mix td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);}
-        table.bl-mix th{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);background:var(--paper2);font-weight:600;}
-        table.bl-mix td{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;} table.bl-mix td.l,table.bl-mix th.l{text-align:left;}
+        table.bl-mix th{font-family:'DM Sans';font-size:10px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);background:var(--paper2);font-weight:600;}
+        table.bl-mix td{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;} table.bl-mix td.l,table.bl-mix th.l{text-align:left;}
         table.bl-mix tr td:first-child{font-weight:600;color:var(--crust2);}
         table.bl-mix tr.tot td{background:var(--paper);font-weight:600;border-top:1.5px solid var(--ink);}
-        .bl-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--ink2);margin-bottom:10px;align-items:center;}
+        .bl-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:11px;color:var(--ink2);margin-bottom:10px;align-items:center;}
         .bl-legend span{display:inline-flex;align-items:center;gap:6px;}
         .sw{width:16px;height:11px;border-radius:2px;} .sw.a{background:var(--active);} .sw.p{background:var(--passive);border:1px solid var(--passive-line);} .sw.x{background:repeating-linear-gradient(45deg,var(--alert),var(--alert) 3px,#fff 3px,#fff 6px);}
-        .bl-hint{font-size:14px;color:var(--ink2);margin:0 0 10px;font-style:italic;}
+        .bl-hint{font-size:11px;color:var(--ink2);margin:0 0 10px;font-style:italic;}
         .bl-chart-wrap{overflow-x:auto;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);padding:14px 0 8px;min-width:0;max-width:100%;}
-        .bl-axis{position:relative;height:20px;margin-left:108px;} .bl-tick{position:absolute;top:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);transform:translateX(-50%);} .bl-tick::after{content:'';position:absolute;left:50%;top:15px;width:1px;height:6px;background:var(--line);}
+        .bl-axis{position:relative;height:20px;margin-left:108px;} .bl-tick{position:absolute;top:0;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--ink2);transform:translateX(-50%);} .bl-tick::after{content:'';position:absolute;left:50%;top:15px;width:1px;height:6px;background:var(--line);}
         .bl-rowline{position:relative;height:42px;border-top:1px solid var(--line);}
         .bl-rowlabel{position:absolute;left:0;top:0;width:100px;height:100%;display:flex;flex-direction:column;justify-content:center;padding-left:4px;overflow:hidden;}
-        .bl-rowlabel .b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-rowlabel .t{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .bl-rowlabel .b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .bl-rowlabel .t{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--ink2);}
         .bl-track{position:absolute;left:108px;right:0;top:0;bottom:0;cursor:grab;} .bl-track.grabbing{cursor:grabbing;}
         .bl-gridcol{position:absolute;top:0;bottom:0;width:1px;background:var(--line);opacity:.5;}
-        .bl-bar{position:absolute;top:8px;height:26px;border-radius:4px;display:flex;align-items:center;padding:0 6px;overflow:hidden;font-size:14px;white-space:nowrap;pointer-events:auto;cursor:grab;}
+        .bl-bar{position:absolute;top:8px;height:26px;border-radius:4px;display:flex;align-items:center;padding:0 6px;overflow:hidden;font-size:10.5px;white-space:nowrap;pointer-events:auto;cursor:grab;}
         .bl-track.grabbing .bl-bar{cursor:grabbing;}
         .bl-bar.p{background:var(--passive);border:1px solid var(--passive-line);color:var(--ink2);}
-        .bl-bar.a{background:var(--active);color:var(--on-ink);font-weight:600;box-shadow:0 1px 3px rgba(140,74,20,.3);}
+        .bl-bar.a{background:var(--active);color:#fff;font-weight:600;box-shadow:0 1px 3px rgba(140,74,20,.3);}
         .bl-bar.x{background:repeating-linear-gradient(45deg,var(--alert),var(--alert) 4px,#d9534f 4px,#d9534f 8px);color:#fff;font-weight:700;box-shadow:0 0 0 1.5px var(--alert);}
         .bl-tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 11px;box-shadow:0 6px 22px rgba(0,0,0,.3);transform:translate(12px,-118%);min-width:118px;}
-        .bl-tip .b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.5px;text-transform:uppercase;color:var(--passive);} .bl-tip .n{font-family:'Fraunces',serif;font-weight:600;font-size:15px;margin:1px 0 3px;line-height:1.1;} .bl-tip .d{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:#e7d3b1;} .bl-tip .x{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:#ffb3a7;margin-top:4px;}
-        .bl-sched{margin-top:22px;} .bl-sched h3{font-family:'Fraunces',serif;font-size:16px;margin:0 0 4px;font-weight:600;} .bl-sched .sub{font-size:14px;color:var(--ink2);margin-bottom:12px;}
+        .bl-tip .b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--passive);} .bl-tip .n{font-family:'Fraunces',serif;font-weight:600;font-size:15px;margin:1px 0 3px;line-height:1.1;} .bl-tip .d{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:#e7d3b1;} .bl-tip .x{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;font-weight:600;color:#ffb3a7;margin-top:4px;}
+        .bl-sched{margin-top:22px;} .bl-sched h3{font-family:'Fraunces',serif;font-size:16px;margin:0 0 4px;font-weight:600;} .bl-sched .sub{font-size:11px;color:var(--ink2);margin-bottom:12px;}
         .bl-list{display:flex;flex-direction:column;gap:2px;}
         .bl-item{display:grid;grid-template-columns:62px 1fr auto;gap:12px;align-items:center;padding:8px 12px;border-radius:7px;background:var(--paper);border:1px solid var(--line);}
-        .bl-item.hit{border-color:var(--alert);background:var(--alert-bg);} .bl-item .tm{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;} .bl-item .lb{font-size:14px;} .bl-item .lb b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--crust2);font-size:14px;} .bl-item .dn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);} .bl-item .flag{font-size:14px;font-weight:700;color:var(--alert);}
-        .bl-note{font-size:14px;color:var(--ink2);margin-top:10px;line-height:1.5;}
+        .bl-item.hit{border-color:var(--alert);background:var(--alert-bg);} .bl-item .tm{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;font-size:14px;} .bl-item .lb{font-size:13px;} .bl-item .lb b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;color:var(--crust2);font-size:11px;} .bl-item .dn{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);} .bl-item .flag{font-size:10px;font-weight:700;color:var(--alert);}
+        .bl-note{font-size:11px;color:var(--ink2);margin-top:10px;line-height:1.5;}
         .bl-tabs{position:sticky;top:0;z-index:90;background:var(--chrome);display:flex;gap:8px;margin:0 -22px 22px;padding:11px 18px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;scrollbar-width:none;box-shadow:0 6px 18px -10px rgba(0,0,0,.5);transition:transform .25s ease;}
         .bl-tabs::-webkit-scrollbar{display:none;}
-        .bl-tab{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:15px;letter-spacing:.2px;cursor:pointer;border:none;background:rgba(245,239,227,.08);color:var(--chrome-m);padding:11px 20px;border-radius:999px;display:flex;align-items:center;gap:7px;flex:0 0 auto;white-space:nowrap;scroll-snap-align:center;transition:background .15s,color .15s;}
+        .bl-tab{font-family:'DM Sans';font-weight:600;font-size:15px;letter-spacing:.2px;cursor:pointer;border:none;background:rgba(245,239,227,.08);color:var(--chrome-m);padding:11px 20px;border-radius:999px;display:flex;align-items:center;gap:7px;flex:0 0 auto;white-space:nowrap;scroll-snap-align:center;transition:background .15s,color .15s;}
         .bl-tab:hover{color:var(--chrome-t);background:rgba(245,239,227,.15);}
-        .bl-tab.on{background:var(--crust);color:var(--on-ink);}
+        .bl-tab.on{background:var(--crust);color:#fff;}
         .bl-tab .num{display:none;}
         .bl-tab .tlabel{display:none;}
         .bl-tab .tshort{display:inline;}
@@ -3221,341 +2913,341 @@ export default function App() {
         .bl-home{max-width:1100px;margin:0 auto;padding-top:28px;}
         .bl-home-hd{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;padding-bottom:18px;border-bottom:1.5px solid var(--line);}
         .bl-home-actions{display:flex;justify-content:flex-end;margin-bottom:18px;}
-        .bl-newday{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:9px;padding:11px 18px;cursor:pointer;white-space:nowrap;}
+        .bl-newday{font-family:'DM Sans';font-size:14px;font-weight:600;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:9px;padding:11px 18px;cursor:pointer;white-space:nowrap;}
         .bl-newday:hover{background:var(--chrome);}
         .bl-daygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;}
         .bl-daycard{position:relative;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);padding:0;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-daycard:hover{border-color:var(--crust);box-shadow:0 6px 22px rgba(26,15,7,.12);transform:translateY(-2px);}
         .dc-band{background:var(--chrome2);padding:12px 14px 11px;}
         .dc-band .dc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;}
-        .dc-band .dc-date{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
+        .dc-band .dc-date{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
         .dc-band .dc-acts{display:flex;gap:2px;}
         .dc-band .dc-acts button{width:26px;height:26px;border:none;background:transparent;border-radius:5px;color:var(--chrome-m);font-size:14px;cursor:pointer;line-height:1;}
         .dc-band .dc-acts button:hover{background:rgba(245,239,227,.12);color:var(--chrome-t);}
         .dc-band .dc-name{font-family:'Fraunces',serif;font-weight:600;font-size:18px;color:var(--chrome-t);line-height:1.15;}
         .dc-body{padding:10px 14px 13px;display:flex;flex-direction:column;gap:4px;}
-        .dc-body .dc-sum{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;}
-        .dc-body .dc-recipes{font-size:14px;color:var(--ink2);line-height:1.35;}
-        .dc-status{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;letter-spacing:.02em;padding:3px 8px;border-radius:20px;border:1.5px solid var(--crust);color:var(--crust2);background:var(--white);cursor:pointer;white-space:nowrap;}
+        .dc-body .dc-sum{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--crust2);font-weight:600;}
+        .dc-body .dc-recipes{font-size:13px;color:var(--ink2);line-height:1.35;}
+        .dc-status{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;font-weight:700;letter-spacing:.02em;padding:3px 8px;border-radius:20px;border:1.5px solid var(--crust);color:var(--crust2);background:#fff;cursor:pointer;white-space:nowrap;}
         .dc-status.done{border-color:var(--line);color:var(--ink2);background:var(--paper);}
         .bl-daycard.done{opacity:.62;}
-        .bl-detach{margin:10px 0 2px;padding:10px 12px;border:1.5px solid #e9c47e;background:var(--tint);border-radius:10px;}
-        .bl-detach-msg{font-size:14px;color:var(--crust2);line-height:1.35;margin-bottom:8px;}
+        .bl-detach{margin:10px 0 2px;padding:10px 12px;border:1.5px solid #e9c47e;background:#fff6e3;border-radius:10px;}
+        .bl-detach-msg{font-size:12.5px;color:var(--crust2);line-height:1.35;margin-bottom:8px;}
         .bl-detach-acts{display:flex;flex-wrap:wrap;gap:7px;}
-        .bl-detach-acts button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:7px 11px;border-radius:8px;cursor:pointer;border:1.5px solid;}
-        .bl-detach-up{background:var(--crust);color:var(--on-ink);border-color:var(--crust2);}
-        .bl-detach-remix{background:var(--white);color:var(--crust2);border-color:var(--crust);}
-        .bl-detach-dismiss{background:var(--white);color:var(--ink2);border-color:var(--line);}
+        .bl-detach-acts button{font-family:'DM Sans';font-size:12.5px;font-weight:600;padding:7px 11px;border-radius:8px;cursor:pointer;border:1.5px solid;}
+        .bl-detach-up{background:var(--crust);color:#fff;border-color:var(--crust2);}
+        .bl-detach-remix{background:#fff;color:var(--crust2);border-color:var(--crust);}
+        .bl-detach-dismiss{background:#fff;color:var(--ink2);border-color:var(--line);}
         .bl-profiles{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 9px;}
-        .bl-prof-lbl{font-size:14px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
-        .bl-prof{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:2px 7px;}
-        .bl-basedough{background:var(--tint);border:1.5px solid #e9c47e;border-radius:12px;padding:12px 14px;margin:0 0 16px;}
+        .bl-prof-lbl{font-size:10.5px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
+        .bl-prof{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10.5px;color:var(--ink2);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:2px 7px;}
+        .bl-basedough{background:#fff6e3;border:1.5px solid #e9c47e;border-radius:12px;padding:12px 14px;margin:0 0 16px;}
         .bl-bd-hd{display:flex;align-items:baseline;gap:9px;margin-bottom:9px;}
         .bl-bd-title{font-family:'Fraunces';font-size:15px;font-weight:600;color:var(--crust2);}
-        .bl-bd-sub{font-size:14px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
+        .bl-bd-sub{font-size:11px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
         .bl-bd-group{padding:9px 0;border-top:1px solid #e9c47e;}
         .bl-bd-group:first-of-type{border-top:none;padding-top:0;}
-        .bl-bd-total{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;}
+        .bl-bd-total{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:6px;}
         .bl-bd-weigh{display:flex;flex-wrap:wrap;gap:5px 10px;margin-bottom:8px;}
-        .bl-bd-ing{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .bl-bd-ing{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11.5px;color:var(--ink2);}
         .bl-bd-ing b{color:var(--ink);font-weight:600;}
         .bl-bd-split{display:flex;flex-direction:column;gap:4px;}
         .bl-bd-member{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;}
-        .bl-bd-mname{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--ink);}
-        .bl-bd-inc{font-size:14px;color:var(--crust2);}
+        .bl-bd-mname{font-family:'DM Sans';font-size:12.5px;font-weight:600;color:var(--ink);}
+        .bl-bd-inc{font-size:11.5px;color:var(--crust2);}
         .bl-bd-inc.plain{color:var(--ink2);font-style:italic;}
-        .bl-sub-note{font-size:14px;font-weight:400;color:var(--ink2);text-transform:none;letter-spacing:0;margin-left:6px;}
+        .bl-sub-note{font-size:10.5px;font-weight:400;color:var(--ink2);text-transform:none;letter-spacing:0;margin-left:6px;}
         .liq-row{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;}
         .liq-row .ing-name{flex:1 1 120px;min-width:100px;}
         .liq-cell{display:flex;align-items:center;gap:3px;}
-        .liq-cell input{width:54px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;text-align:right;background:var(--white);color:var(--ink);}
-        .liq-cell em{font-size:14px;color:var(--ink2);font-style:normal;white-space:nowrap;}
-        .bl-hyd-readout{margin:8px 0 4px;padding:8px 12px;background:var(--tint-c);border:1px solid var(--line-c);border-radius:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--teal);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;}
+        .liq-cell input{width:54px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:5px 6px;border:1px solid var(--line);border-radius:6px;text-align:right;background:#fff;color:var(--ink);}
+        .liq-cell em{font-size:10px;color:var(--ink2);font-style:normal;white-space:nowrap;}
+        .bl-hyd-readout{margin:8px 0 4px;padding:8px 12px;background:#eef4f6;border:1px solid #cfe0e6;border-radius:8px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;color:#1f6f86;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px;}
         .bl-hyd-solve{display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
-        .bl-hyd-solve input{width:76px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:4px 7px;border:1.5px solid var(--line-c);border-radius:6px;background:var(--white);color:var(--ink);text-align:right;}
-        .bl-hyd-need{font-size:14px;color:#155;}
-        .bl-hyd-need.bad{color:var(--alert);font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;}
-        .bl-hyd-solve button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:5px 11px;border-radius:7px;border:1.5px solid var(--teal);background:var(--teal);color:var(--on-ink);cursor:pointer;}
+        .bl-hyd-solve input{width:76px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:4px 7px;border:1.5px solid #cfe0e6;border-radius:6px;background:#fff;color:var(--ink);text-align:right;}
+        .bl-hyd-need{font-size:12px;color:#155;}
+        .bl-hyd-need.bad{color:var(--alert);font-family:'DM Sans';font-size:11px;}
+        .bl-hyd-solve button{font-family:'DM Sans';font-size:12px;font-weight:600;padding:5px 11px;border-radius:7px;border:1.5px solid #1f6f86;background:#1f6f86;color:#fff;cursor:pointer;}
         .bl-hyd-solve button:disabled{opacity:.4;cursor:default;}
         .bl-mixwater-btn.awake{background:transparent;color:var(--ink);border:1.5px solid var(--line);}
         .bl-mixwater-btn.awake:hover{background:var(--paper);}
-        .bl-mixwater-btn.awake.on{background:var(--crust);color:var(--on-ink);border-color:var(--crust2);}
-        .bl-awake-note{margin:-6px 0 12px;font-size:14px;color:var(--ink2);line-height:1.4;}
+        .bl-mixwater-btn.awake.on{background:var(--crust);color:#fff;border-color:var(--crust2);}
+        .bl-awake-note{margin:-6px 0 12px;font-size:12px;color:var(--ink2);line-height:1.4;}
         .bl-awake-note.bad{color:var(--alert);}
         .pt-card{border:1.5px solid var(--line);border-radius:10px;background:var(--cream);padding:11px 13px;margin-bottom:11px;}
-        .pt-card.item.nopr{border-color:#e9c47e;background:var(--tint);}
+        .pt-card.item.nopr{border-color:#e9c47e;background:#fff9ec;}
         .pt-h{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--crust2);margin-bottom:8px;}
         .pt-top{display:flex;align-items:center;gap:9px;margin-bottom:8px;}
-        .pt-name{flex:1;min-width:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14.5px;font-weight:600;padding:6px 9px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
-        .pt-per{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);white-space:nowrap;}
+        .pt-name{flex:1;min-width:0;font-family:'DM Sans';font-size:14.5px;font-weight:600;padding:6px 9px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);}
+        .pt-per{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11.5px;color:var(--crust2);white-space:nowrap;}
         .pt-per.bad{color:var(--alert);}
         .pt-row{display:flex;flex-wrap:wrap;gap:8px 10px;margin-bottom:8px;align-items:flex-end;}
-        .pt-f{display:flex;flex-direction:column;gap:3px;font-size:14px;color:var(--ink2);flex:1 1 150px;min-width:0;}
+        .pt-f{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--ink2);flex:1 1 150px;min-width:0;}
         .pt-f.sm{flex:0 1 112px;}
-        .pt-f input,.pt-f select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);min-width:0;width:100%;box-sizing:border-box;}
-        .pt-f select{font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .pt-f input[type=text]{font-family:'Hanken Grotesk',system-ui,sans-serif;}
+        .pt-f input,.pt-f select{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:6px 8px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-width:0;width:100%;box-sizing:border-box;}
+        .pt-f select{font-family:'DM Sans';}
+        .pt-f input[type=text]{font-family:'DM Sans';}
         .pt-f input:disabled{background:var(--paper);color:var(--ink2);}
-        .pt-hint,.pt-empty{font-size:14px;color:var(--ink2);line-height:1.4;}
+        .pt-hint,.pt-empty{font-size:12px;color:var(--ink2);line-height:1.4;}
         .pt-empty{padding:10px 2px 14px;}
         .pt-bar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 12px;}
         .pt-groups{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;}
-        .pt-chip{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:7px 12px;border:1.5px solid var(--line);background:var(--cream);color:var(--ink2);border-radius:999px;cursor:pointer;}
+        .pt-chip{font-family:'DM Sans';font-size:12.5px;font-weight:600;padding:7px 12px;border:1.5px solid var(--line);background:var(--cream);color:var(--ink2);border-radius:999px;cursor:pointer;}
         .pt-chip.on{background:var(--chrome2);border-color:var(--chrome2);color:var(--chrome-t);}
-        .pt-chip em{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;opacity:.7;margin-left:6px;}
-        .pt-search{width:100%;box-sizing:border-box;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);margin:0 0 6px;}
-        .pt-grp{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.6px;text-transform:uppercase;color:var(--crust2);font-weight:700;margin:18px 2px 8px;}
+        .pt-chip em{font-style:normal;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10.5px;opacity:.7;margin-left:6px;}
+        .pt-search{width:100%;box-sizing:border-box;font-family:'DM Sans';font-size:14px;padding:9px 12px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);margin:0 0 6px;}
+        .pt-grp{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:1.6px;text-transform:uppercase;color:var(--crust2);font-weight:700;margin:18px 2px 8px;}
         .pt-link{background:none;border:none;color:var(--crust2);text-decoration:underline;cursor:pointer;font:inherit;padding:0;}
         .sc-card{margin-bottom:16px;}
-        .sc-card .ch-sub{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:400;font-size:14px;color:var(--ink2);margin-left:6px;}
-        .sc-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;padding:8px 13px;border-bottom:1px solid var(--paper2);font-size:14px;}
+        .sc-card .ch-sub{font-family:'DM Sans';font-weight:400;font-size:11px;color:var(--ink2);margin-left:6px;}
+        .sc-row{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 12px;padding:8px 13px;border-bottom:1px solid var(--paper2);font-size:13px;}
         .sc-row:last-of-type{border-bottom:none;}
         .sc-name{font-weight:600;color:var(--ink);min-width:120px;}
-        .sc-nums{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .sc-flag{font-size:14px;margin-left:auto;color:var(--ink2);}
-        .sc-buf{display:flex;align-items:center;gap:8px;width:100%;font-size:14px;color:var(--ink2);cursor:pointer;} .sc-buf input[type=number]{width:58px;padding:5px 7px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);} .sc-buf .lbuffer-pct{display:inline-flex;align-items:center;gap:4px;}
-        .lev-buf{margin:2px 0 8px;} .lev-buf-tog{display:inline-flex;align-items:center;gap:8px;cursor:pointer;} .lev-buf-note{font-size:14px;color:var(--ink2);margin-left:auto;}
-        .sc-pct{display:flex;align-items:center;gap:8px;width:100%;font-size:14px;color:var(--ink2);} .sc-pct select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:5px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
+        .sc-nums{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2);}
+        .sc-flag{font-size:12.5px;margin-left:auto;color:var(--ink2);}
+        .sc-buf{display:flex;align-items:center;gap:8px;width:100%;font-size:12.5px;color:var(--ink2);cursor:pointer;} .sc-buf input[type=number]{width:58px;padding:5px 7px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12.5px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);} .sc-buf .lbuffer-pct{display:inline-flex;align-items:center;gap:4px;}
+        .lev-buf{margin:2px 0 8px;} .lev-buf-tog{display:inline-flex;align-items:center;gap:8px;cursor:pointer;} .lev-buf-note{font-size:11.5px;color:var(--ink2);margin-left:auto;}
+        .sc-pct{display:flex;align-items:center;gap:8px;width:100%;font-size:12.5px;color:var(--ink2);} .sc-pct select{font-family:'DM Sans';font-size:13px;padding:5px 8px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);}
         .sd-buf{margin-top:8px;} .sc-buf input[type=checkbox]{accent-color:var(--crust);width:18px;height:18px;}
         .sc-row.short{background:#fdf0ef;} .sc-row.short .sc-flag{color:var(--alert);font-weight:700;}
-        .sc-row.low{background:var(--tint);} .sc-row.low .sc-flag{color:var(--crust2);font-weight:700;}
+        .sc-row.low{background:#fff6e3;} .sc-row.low .sc-flag{color:var(--crust2);font-weight:700;}
         .sc-flag em{font-style:normal;font-weight:400;color:var(--ink2);} .sc-flag em.late{color:var(--alert);font-weight:700;}
-        .sc-empty,.sc-note,.sc-missing{padding:10px 13px;font-size:14px;color:var(--ink2);line-height:1.4;}
+        .sc-empty,.sc-note,.sc-missing{padding:10px 13px;font-size:12.5px;color:var(--ink2);line-height:1.4;}
         .sc-missing{border-top:1px solid var(--paper2);color:var(--crust2);}
         .cs-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:10px;}
         @media (max-width:640px){.cs-stats{grid-template-columns:repeat(2,1fr);}}
         .cs-stat{border:1.5px solid var(--line);border-radius:10px;background:var(--cream);padding:10px 12px;}
-        .cs-stat .v{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:19px;color:var(--ink);}
-        .cs-stat .l{font-size:14px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);margin-top:2px;}
+        .cs-stat .v{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:19px;color:var(--ink);}
+        .cs-stat .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--ink2);margin-top:2px;}
         .cs-stat.neg .v{color:var(--alert);}
-        .cs-note{font-size:14px;color:var(--ink2);line-height:1.4;margin-bottom:12px;}
-        .cs-warn{margin-bottom:12px;padding:9px 12px;border:1.5px solid #e9c47e;background:var(--tint);border-radius:9px;font-size:14px;color:var(--crust2);line-height:1.4;}
-        .cs-warn button,.cs-lock button,.cs-deducted button{margin-left:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid var(--crust);background:var(--white);color:var(--crust2);cursor:pointer;}
-        .cs-lock{margin-bottom:12px;padding:9px 12px;border:1.5px solid var(--line);background:var(--paper);border-radius:9px;font-size:14px;color:var(--ink);}
+        .cs-note{font-size:12px;color:var(--ink2);line-height:1.4;margin-bottom:12px;}
+        .cs-warn{margin-bottom:12px;padding:9px 12px;border:1.5px solid #e9c47e;background:#fff6e3;border-radius:9px;font-size:12.5px;color:var(--crust2);line-height:1.4;}
+        .cs-warn button,.cs-lock button,.cs-deducted button{margin-left:8px;font-family:'DM Sans';font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid var(--crust);background:#fff;color:var(--crust2);cursor:pointer;}
+        .cs-lock{margin-bottom:12px;padding:9px 12px;border:1.5px solid var(--line);background:var(--paper);border-radius:9px;font-size:12.5px;color:var(--ink);}
         .cs-inputs{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:flex-end;margin-bottom:14px;}
-        .cs-rental{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);padding-bottom:7px;}
+        .cs-rental{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;color:var(--ink2);padding-bottom:7px;}
         .cs-recipe{border:1.5px solid var(--line);border-radius:10px;background:var(--cream);padding:12px 14px;margin-bottom:11px;}
         .cs-rhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
         .cs-rname{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--ink);}
-        .cs-rloaves{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .cs-rloaves{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2);}
         .cs-rin{display:flex;flex-wrap:wrap;gap:8px 12px;margin-bottom:9px;}
-        .cs-lines{display:flex;flex-direction:column;gap:3px;font-size:14px;}
+        .cs-lines{display:flex;flex-direction:column;gap:3px;font-size:13px;}
         .cs-lines>div{display:flex;justify-content:space-between;color:var(--ink2);}
-        .cs-lines b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);}
+        .cs-lines b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;color:var(--ink);}
         .cs-lines .tot{border-top:1px solid var(--line);padding-top:4px;margin-top:3px;} .cs-lines .tot b{font-size:15px;}
         .cs-lines .m b{color:var(--crust2);}
-        .cs-rfoot{margin-top:8px;font-size:14px;color:var(--ink2);} .cs-rfoot b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--ink);}
-        .cs-items{margin:4px 0 14px;font-size:14px;} .cs-items summary{cursor:pointer;color:var(--crust2);font-weight:600;padding:6px 0;}
-        .cs-item{display:flex;gap:12px;padding:4px 0;border-bottom:1px solid var(--paper2);} .cs-item span:first-child{flex:1;} .cs-item span:nth-child(2){font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);} .cs-item b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;min-width:62px;text-align:right;}
+        .cs-rfoot{margin-top:8px;font-size:12px;color:var(--ink2);} .cs-rfoot b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--ink);}
+        .cs-items{margin:4px 0 14px;font-size:13px;} .cs-items summary{cursor:pointer;color:var(--crust2);font-weight:600;padding:6px 0;}
+        .cs-item{display:flex;gap:12px;padding:4px 0;border-bottom:1px solid var(--paper2);} .cs-item span:first-child{flex:1;} .cs-item span:nth-child(2){font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;color:var(--ink2);} .cs-item b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;min-width:62px;text-align:right;}
         .cs-actions{display:flex;flex-wrap:wrap;gap:9px;align-items:center;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);}
-        .cs-btn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:10px 16px;border-radius:9px;border:1.5px solid var(--crust2);background:var(--crust);color:var(--on-ink);cursor:pointer;min-height:44px;}
-        .cs-btn.alt{background:var(--white);color:var(--crust2);} .cs-btn.ghost{background:transparent;color:var(--ink2);border-color:var(--line);} .cs-btn:disabled{opacity:.45;cursor:not-allowed;}
+        .cs-btn{font-family:'DM Sans';font-size:13.5px;font-weight:600;padding:10px 16px;border-radius:9px;border:1.5px solid var(--crust2);background:var(--crust);color:#fff;cursor:pointer;min-height:44px;}
+        .cs-btn.alt{background:#fff;color:var(--crust2);} .cs-btn.ghost{background:transparent;color:var(--ink2);border-color:var(--line);} .cs-btn:disabled{opacity:.45;cursor:not-allowed;}
         .sd-box{margin:8px 0 4px;padding:10px 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);}
-        .sd-tog{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:600;color:var(--ink);cursor:pointer;}
+        .sd-tog{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:var(--ink);cursor:pointer;}
         .sd-tog input{width:16px;height:16px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .sd-presets{display:flex;gap:7px;margin:9px 0 8px;flex-wrap:wrap;}
-        .sd-presets button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:5px 10px;border-radius:7px;border:1.5px solid var(--crust);background:var(--white);color:var(--crust2);cursor:pointer;}
-        .sd-presets button.on{background:var(--crust);color:var(--on-ink);border-color:var(--crust2);box-shadow:0 0 0 2px rgba(181,101,29,.25);}
-        .sd-custom{align-self:center;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--ink2);font-style:italic;}
+        .sd-presets button{font-family:'DM Sans';font-size:11.5px;font-weight:600;padding:5px 10px;border-radius:7px;border:1.5px solid var(--crust);background:#fff;color:var(--crust2);cursor:pointer;}
+        .sd-presets button.on{background:var(--crust);color:#fff;border-color:var(--crust2);box-shadow:0 0 0 2px rgba(181,101,29,.25);}
+        .sd-custom{align-self:center;font-family:'DM Sans';font-size:11.5px;font-weight:600;color:var(--ink2);font-style:italic;}
         .sd-row{display:flex;flex-wrap:wrap;gap:8px 10px;}
-        .sd-f{display:flex;flex-direction:column;gap:3px;font-size:14px;color:var(--ink2);flex:1 1 140px;min-width:0;}
-        .sd-f input,.sd-f select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);min-width:0;width:100%;box-sizing:border-box;}
-        .sd-f select{font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .sd-read{margin-top:9px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);line-height:1.45;}
-        .sd-warn{margin-top:6px;font-size:14px;color:var(--alert);line-height:1.35;}
-        .bl-scald-call{margin:8px 13px 4px;padding:8px 10px;border:1.5px solid #e9c47e;background:var(--tint);border-radius:8px;font-size:14px;color:var(--crust2);line-height:1.4;}
+        .sd-f{display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--ink2);flex:1 1 140px;min-width:0;}
+        .sd-f input,.sd-f select{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:6px 8px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);min-width:0;width:100%;box-sizing:border-box;}
+        .sd-f select{font-family:'DM Sans';}
+        .sd-read{margin-top:9px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11.5px;color:var(--crust2);line-height:1.45;}
+        .sd-warn{margin-top:6px;font-size:12px;color:var(--alert);line-height:1.35;}
+        .bl-scald-call{margin:8px 13px 4px;padding:8px 10px;border:1.5px solid #e9c47e;background:#fff6e3;border-radius:8px;font-size:12.5px;color:var(--crust2);line-height:1.4;}
         .bl-scald-call b{color:var(--ink);}
-        .cs-confirm{font-size:14px;color:var(--ink);} .cs-deducted{font-size:14px;color:var(--ink2);} .cs-empty{font-size:14px;color:var(--ink2);padding:6px 0 12px;}
-        .bl-hyd-readout b{font-size:15px;color:var(--teal);}
-        .bl-hyd-note{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);margin-left:6px;}
+        .cs-confirm{font-size:12.5px;color:var(--ink);} .cs-deducted{font-size:12.5px;color:var(--ink2);} .cs-empty{font-size:13px;color:var(--ink2);padding:6px 0 12px;}
+        .bl-hyd-readout b{font-size:15px;color:#155;}
+        .bl-hyd-note{font-family:'DM Sans';font-size:10.5px;color:var(--ink2);margin-left:6px;}
         .brc-ai{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);}
         .brc-ai-row{display:flex;align-items:center;gap:8px;}
-        .brc-ai-row label{font-size:14px;color:var(--ink2);display:flex;align-items:center;gap:4px;}
-        .brc-ai-row label input{width:46px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;text-align:right;background:var(--white);}
-        .brc-ai-btn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:5px 12px;border-radius:7px;border:1.5px solid var(--crust);background:var(--crust);color:var(--on-ink);cursor:pointer;}
+        .brc-ai-row label{font-size:11px;color:var(--ink2);display:flex;align-items:center;gap:4px;}
+        .brc-ai-row label input{width:46px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;text-align:right;background:#fff;}
+        .brc-ai-btn{font-family:'DM Sans';font-size:12px;font-weight:600;padding:5px 12px;border-radius:7px;border:1.5px solid var(--crust);background:var(--crust);color:#fff;cursor:pointer;}
         .brc-ai-btn:disabled{opacity:.6;cursor:default;}
-        .brc-ai-err{margin-top:7px;font-size:14px;color:var(--alert);line-height:1.35;}
-        .brc-ai-out{margin-top:8px;font-size:14px;color:var(--ink);line-height:1.42;}
+        .brc-ai-err{margin-top:7px;font-size:11.5px;color:var(--alert);line-height:1.35;}
+        .brc-ai-out{margin-top:8px;font-size:12px;color:var(--ink);line-height:1.42;}
         .brc-ai-sum{font-weight:600;margin-bottom:6px;}
         .brc-ai-sec{margin-top:6px;}
-        .brc-ai-h{font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:var(--crust2);margin-bottom:2px;}
+        .brc-ai-h{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--crust2);margin-bottom:2px;}
         .brc-ai-li{margin:2px 0;padding-left:11px;position:relative;}
         .brc-ai-li:before{content:"·";position:absolute;left:3px;color:var(--ink2);}
         .brc-ai-raw{white-space:pre-wrap;}
         .bl-bass{margin:2px 0 10px;padding:9px 11px;background:var(--paper);border:1px solid var(--line);border-radius:9px;display:flex;flex-wrap:wrap;align-items:center;gap:9px;}
-        .bl-bass-tog{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--ink2);cursor:pointer;}
+        .bl-bass-tog{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--ink2);cursor:pointer;}
         .bl-bass-tog input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .bl-bass-pct{display:flex;align-items:center;gap:4px;}
-        .bl-bass-pct input{width:56px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;text-align:right;background:var(--white);color:var(--ink);}
-        .bl-bass-pct em{font-size:14px;color:var(--ink2);font-style:normal;}
-        .bl-bass-read{flex-basis:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .bl-notes-ta{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;line-height:1.45;padding:9px 11px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);color:var(--ink);resize:vertical;box-sizing:border-box;}
+        .bl-bass-pct input{width:56px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;text-align:right;background:#fff;color:var(--ink);}
+        .bl-bass-pct em{font-size:10.5px;color:var(--ink2);font-style:normal;}
+        .bl-bass-read{flex-basis:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--crust2);}
+        .bl-notes-ta{width:100%;font-family:'DM Sans';font-size:13px;line-height:1.45;padding:9px 11px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);color:var(--ink);resize:vertical;box-sizing:border-box;}
         .bl-notes-row{padding:9px 0;border-top:1px solid var(--line);}
         .bl-notes-row:first-of-type{border-top:none;padding-top:2px;}
         .bl-notes-hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;margin-bottom:5px;}
-        .bl-notes-nm{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--ink);}
-        .bl-notes-warn{font-size:14px;color:var(--ink2);font-style:italic;}
+        .bl-notes-nm{font-family:'DM Sans';font-size:13px;font-weight:600;color:var(--ink);}
+        .bl-notes-warn{font-size:10.5px;color:var(--ink2);font-style:italic;}
         .bl-dbuf{margin:0 0 14px;padding:10px 12px;background:var(--paper);border:1px solid var(--line);border-radius:9px;display:flex;flex-wrap:wrap;align-items:center;gap:9px;}
-        .bl-dbuf-tog{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--ink2);cursor:pointer;}
+        .bl-dbuf-tog{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--ink2);cursor:pointer;}
         .bl-dbuf-tog input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .bl-dbuf-pct{display:flex;align-items:center;gap:4px;}
-        .bl-dbuf-pct input{width:56px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;text-align:right;background:var(--white);color:var(--ink);}
-        .bl-dbuf-pct em{font-size:14px;color:var(--ink2);font-style:normal;}
-        .bl-dbuf-warn{flex-basis:100%;font-size:14px;color:var(--alert);line-height:1.35;}
-        .bl-levcombine{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);cursor:pointer;padding:6px 0;}
+        .bl-dbuf-pct input{width:56px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;text-align:right;background:#fff;color:var(--ink);}
+        .bl-dbuf-pct em{font-size:11px;color:var(--ink2);font-style:normal;}
+        .bl-dbuf-warn{flex-basis:100%;font-size:11.5px;color:var(--alert);line-height:1.35;}
+        .bl-levcombine{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--ink);cursor:pointer;padding:6px 0;}
         .bl-levcombine input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
-        .dc-body .dc-bake{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--sand);}
-        .dc-body .dc-open{margin-top:4px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust);}
+        .dc-body .dc-bake{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--sand);}
+        .dc-body .dc-open{margin-top:4px;font-family:'DM Sans';font-size:13px;font-weight:600;color:var(--crust);}
         .bl-dayhd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
-        .bl-back{display:inline-flex;align-items:center;justify-content:center;order:0;color:var(--crust2);background:var(--white);border:1.5px solid var(--line);border-radius:8px;width:40px;height:40px;padding:0;cursor:pointer;flex:none;}
+        .bl-back{display:inline-flex;align-items:center;justify-content:center;order:0;color:var(--crust2);background:#fff;border:1.5px solid var(--line);border-radius:8px;width:40px;height:40px;padding:0;cursor:pointer;flex:none;}
         .bl-back:hover{background:var(--paper2);color:var(--crust);}
         .bl-dayid{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:0;}
         .bl-dayname{order:1;font-family:'Fraunces',serif;font-weight:600;font-size:24px;color:var(--chrome-t);background:transparent;border:none;border-bottom:1.5px solid transparent;padding:2px 2px;min-width:120px;flex:1;}
         .bl-dayname:hover{border-bottom-color:rgba(245,239,227,.25);} .bl-dayname:focus{outline:none;border-bottom-color:var(--crust);}
         .bl-dayname::placeholder{color:var(--chrome-m);}
-        .bl-daydate{order:2;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);background:var(--white);border:1.5px solid var(--line);border-radius:8px;padding:0 10px;height:40px;flex:none;}
+        .bl-daydate{order:2;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;color:var(--ink2);background:#fff;border:1.5px solid var(--line);border-radius:8px;padding:0 10px;height:40px;flex:none;}
         .bl-unittoggle-hd{order:3;}
         .bl-mininav.show{transform:translateY(0);}
-        .bl-mininav button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;letter-spacing:.2px;color:var(--chrome-m);background:transparent;border:none;border-radius:7px;padding:7px 15px;cursor:pointer;}
+        .bl-mininav button{font-family:'DM Sans';font-weight:600;font-size:12px;letter-spacing:.2px;color:var(--chrome-m);background:transparent;border:none;border-radius:7px;padding:7px 15px;cursor:pointer;}
         .bl-mininav button:hover{color:var(--chrome-t);}
         .bl-mininav button.on{background:var(--crust);color:var(--chrome-t);}
         .bl-builds{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:14px;}
         .bl-build{border:1.5px solid var(--line);border-radius:12px;background:var(--cream);overflow:hidden;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-build .bh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:11px 14px;background:var(--chrome2);border-bottom:none;}
         .bl-build .bh .bn{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-t);}
-        .bl-build .bh .bt{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);font-weight:600;}
-        .bl-build .meta{display:flex;gap:16px;padding:9px 13px;border-bottom:1px dashed var(--line);font-size:14px;color:var(--ink2);}
-        .bl-build .meta b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);}
-        .bl-build .ing{display:flex;justify-content:space-between;gap:10px;padding:6px 13px;font-size:14px;border-bottom:1px solid var(--paper2);}
+        .bl-build .bh .bt{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--chrome-m);font-weight:600;}
+        .bl-build .meta{display:flex;gap:16px;padding:9px 13px;border-bottom:1px dashed var(--line);font-size:11px;color:var(--ink2);}
+        .bl-build .meta b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--crust2);}
+        .bl-build .ing{display:flex;justify-content:space-between;gap:10px;padding:6px 13px;font-size:13px;border-bottom:1px solid var(--paper2);}
         .bl-build .ing:last-child{border-bottom:none;}
         .bl-build .ing .nm{color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .bl-build .ing .g{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);flex:none;}
+        .bl-build .ing .g{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;color:var(--ink);flex:none;}
         .bl-build .ing.tot{background:var(--paper);font-weight:600;border-top:1.5px solid var(--ink);}
         .bl-build .ing.tot .nm{color:var(--crust2);}
-        .bl-emptytab{text-align:center;padding:48px 20px;color:var(--ink2);font-size:14px;}
+        .bl-emptytab{text-align:center;padding:48px 20px;color:var(--ink2);font-size:13px;}
         .bl-shape{display:flex;gap:6px;flex-wrap:wrap;}
-        .shp{flex:1 1 calc(50% - 6px);font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;padding:8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink2);cursor:pointer;}
+        .shp{flex:1 1 calc(50% - 6px);font-family:'DM Sans';font-weight:600;font-size:13px;padding:8px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink2);cursor:pointer;}
         .shp.on{background:var(--crust2);border-color:var(--crust2);color:var(--paper);}
         .bl-build{cursor:pointer;transition:box-shadow .12s,border-color .12s,opacity .12s;min-width:0;}
         .bl-build:hover{border-color:var(--crust);}
         .bl-build.active{grid-column:span 2;border-color:var(--crust);box-shadow:0 5px 18px rgba(140,74,20,.2);}
         .bl-build.active .bh .bn{font-size:23px;}
         .bl-build.active .ing{font-size:15px;padding:9px 16px;}
-        .bl-build.active .meta{font-size:14px;padding:11px 16px;}
+        .bl-build.active .meta{font-size:13px;padding:11px 16px;}
         .bl-build.done{opacity:.5;}
         .bl-build.done .bh{background:var(--line);}
-        .bl-donebtn{display:block;width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;padding:13px;border:none;background:var(--crust);color:var(--paper);cursor:pointer;}
+        .bl-donebtn{display:block;width:100%;font-family:'DM Sans';font-weight:700;font-size:14px;padding:13px;border:none;background:var(--crust);color:var(--paper);cursor:pointer;}
         .bl-donebtn:hover{background:var(--crust2);}
         .bl-mixwater-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
-        .bl-mixwater-btn{display:inline-flex;align-items:center;gap:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:10px;padding:11px 16px;cursor:pointer;}
+        .bl-mixwater-btn{display:inline-flex;align-items:center;gap:8px;font-family:'DM Sans';font-weight:600;font-size:14px;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:10px;padding:11px 16px;cursor:pointer;}
         .bl-mixwater-btn:hover{background:var(--chrome);}
-        .bl-mixwater-cur{display:inline-flex;align-items:center;gap:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);background:var(--tint-c);border:1px solid var(--line-c);border-radius:8px;padding:7px 8px 7px 12px;}
-        .bl-mixwater-cur b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;color:var(--teal);}
-        .bl-mixwater-cur button{border:none;background:rgba(31,111,134,.12);color:var(--teal);border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:14px;line-height:1;}
-        .bl-watertemp{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;color:var(--teal);}
-        .bl-build-ddt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 13px;font-size:14px;color:#2a5c6e;background:var(--tint-c);border-bottom:1px solid var(--paper2);}
-        .bl-build-ddt b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;color:var(--teal);}
+        .bl-mixwater-cur{display:inline-flex;align-items:center;gap:8px;font-family:'DM Sans';font-size:13px;color:var(--ink2);background:#eef4f6;border:1px solid #cfe0e6;border-radius:8px;padding:7px 8px 7px 12px;}
+        .bl-mixwater-cur b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;color:#1f6f86;}
+        .bl-mixwater-cur button{border:none;background:rgba(31,111,134,.12);color:#1f6f86;border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:14px;line-height:1;}
+        .bl-watertemp{font-style:normal;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;color:#1f6f86;}
+        .bl-build-ddt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 13px;font-size:12px;color:#2a5c6e;background:#eef4f6;border-bottom:1px solid var(--paper2);}
+        .bl-build-ddt b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:13px;color:#1f6f86;}
         .bl-modal-overlay{position:fixed;inset:0;z-index:200;background:rgba(26,15,7,.55);display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);}
         .bl-modal{background:var(--cream);border-radius:16px;width:100%;max-width:440px;max-height:90vh;overflow-y:auto;box-shadow:0 24px 70px -14px rgba(0,0,0,.55);}
         .dtc{padding:20px;}
         .dtc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:16px;}
         .dtc-head h3{font-family:'Fraunces',serif;font-weight:600;font-size:21px;color:var(--ink);margin:0;}
-        .dtc-head p{font-size:14px;color:var(--ink2);margin:4px 0 0;line-height:1.4;}
+        .dtc-head p{font-size:12.5px;color:var(--ink2);margin:4px 0 0;line-height:1.4;}
         .dtc-close{flex:none;border:none;background:var(--paper2);color:var(--ink2);border-radius:8px;width:32px;height:32px;font-size:18px;line-height:1;cursor:pointer;}
         .dtc-close:hover{background:var(--line);}
         .dtc-grid{display:flex;flex-direction:column;gap:11px;margin-bottom:16px;}
         .dtc-field{display:flex;flex-direction:column;gap:5px;}
-        .dtc-lbl{font-size:14px;font-weight:600;color:var(--ink2);}
+        .dtc-lbl{font-size:12.5px;font-weight:600;color:var(--ink2);}
         .dtc-inwrap{position:relative;display:flex;align-items:center;}
-        .dtc-inwrap input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:16px;padding:10px 36px 10px 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--white);color:var(--ink);text-align:right;}
+        .dtc-inwrap input{width:100%;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:16px;padding:10px 36px 10px 12px;border:1.5px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);text-align:right;}
         .dtc-inwrap input:focus{outline:none;border-color:var(--crust);}
-        .dtc-inwrap em{position:absolute;right:12px;font-style:normal;font-size:14px;color:var(--ink2);pointer-events:none;}
-        .dtc-hint{font-size:14px;color:var(--sand);}
-        .dtc-result{display:flex;flex-direction:column;align-items:center;gap:3px;padding:16px;border-radius:12px;background:linear-gradient(180deg,var(--tint-c),var(--tint));border:1.5px solid var(--line-c);margin-bottom:16px;}
-        .dtc-rlabel{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);font-weight:600;}
-        .dtc-rval{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:38px;line-height:1;color:var(--teal);}
-        .dtc-rformula{font-size:14px;color:var(--sand);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:4px;text-align:center;}
-        .dtc-apply{display:block;width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:15px;padding:14px;border:none;border-radius:10px;background:var(--crust);color:var(--paper);cursor:pointer;}
+        .dtc-inwrap em{position:absolute;right:12px;font-style:normal;font-size:13px;color:var(--ink2);pointer-events:none;}
+        .dtc-hint{font-size:11px;color:var(--sand);}
+        .dtc-result{display:flex;flex-direction:column;align-items:center;gap:3px;padding:16px;border-radius:12px;background:linear-gradient(180deg,#eef4f6,#fffdf8);border:1.5px solid #cfe0e6;margin-bottom:16px;}
+        .dtc-rlabel{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);font-weight:600;}
+        .dtc-rval{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:38px;line-height:1;color:#1f6f86;}
+        .dtc-rformula{font-size:10.5px;color:var(--sand);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;margin-top:4px;text-align:center;}
+        .dtc-apply{display:block;width:100%;font-family:'DM Sans';font-weight:700;font-size:15px;padding:14px;border:none;border-radius:10px;background:var(--crust);color:var(--paper);cursor:pointer;}
         .dtc-apply:hover{background:var(--crust2);}
         .bl-confirm{max-width:380px;padding:22px;}
         .bl-confirm h3{font-family:'Fraunces',serif;font-weight:600;font-size:20px;color:var(--ink);margin:0 0 8px;}
         .bl-confirm p{font-size:14px;color:var(--ink2);line-height:1.5;margin:0 0 20px;}
         .bl-confirm-acts{display:flex;gap:10px;}
-        .bl-confirm-acts button{flex:1;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;padding:12px;border-radius:9px;cursor:pointer;}
-        .bl-confirm-cancel{border:1.5px solid var(--line);background:var(--white);color:var(--ink2);}
+        .bl-confirm-acts button{flex:1;font-family:'DM Sans';font-weight:700;font-size:14px;padding:12px;border-radius:9px;cursor:pointer;}
+        .bl-confirm-cancel{border:1.5px solid var(--line);background:#fff;color:var(--ink2);}
         .bl-confirm-cancel:hover{background:var(--paper2);}
         .bl-confirm .bl-confirm-warn{color:#8a2a1a;margin-top:-10px;}
-        .brc-stamp{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:14px;color:var(--ink2);}
-        .brc-revert{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:4px 10px;border-radius:7px;border:1.5px solid var(--line);background:var(--white);color:var(--crust2);cursor:pointer;} .brc-revert:hover{border-color:var(--alert);color:var(--alert);}
-        .bl-confirm-del{border:none;background:var(--alert);color:var(--on-ink);}
+        .brc-stamp{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:11px;color:var(--ink2);}
+        .brc-revert{font-family:'DM Sans';font-size:11.5px;font-weight:600;padding:4px 10px;border-radius:7px;border:1.5px solid var(--line);background:#fff;color:var(--crust2);cursor:pointer;} .brc-revert:hover{border-color:var(--alert);color:var(--alert);}
+        .bl-confirm-del{border:none;background:var(--alert);color:#fff;}
         .bl-confirm-del:hover{background:#8f231c;}
-        .bl-progress{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:14px;color:var(--ink2);}
-        .bl-progress button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;border:1.5px solid var(--line);background:var(--white);border-radius:6px;padding:5px 10px;cursor:pointer;color:var(--ink2);}
+        .bl-progress{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:12px;color:var(--ink2);}
+        .bl-progress button{font-family:'DM Sans';font-size:11px;font-weight:600;border:1.5px solid var(--line);background:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;color:var(--ink2);}
         .bl-progress button:hover{border-color:var(--crust);color:var(--crust2);}
         @media (max-width:560px){.bl-build.active{grid-column:1 / -1;}}
         .bl-rep-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:1px;background:var(--line);border:1.5px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:18px;}
-        .bl-rep-stat{background:var(--tint);padding:12px 14px;}
-        .bl-rep-stat .v{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:18px;font-weight:600;color:var(--ink);}
-        .bl-rep-stat .l{font-size:14px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink2);margin-top:2px;}
+        .bl-rep-stat{background:#fffdf8;padding:12px 14px;}
+        .bl-rep-stat .v{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:18px;font-weight:600;color:var(--ink);}
+        .bl-rep-stat .l{font-size:10px;letter-spacing:.8px;text-transform:uppercase;color:var(--ink2);margin-top:2px;}
         .bl-rep-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;}
         .bl-rep-grid>*{min-width:0;}
         @media (max-width:760px){.bl-rep-grid{grid-template-columns:1fr;}}
-        .bl-card{border:1.5px solid var(--line);border-radius:9px;overflow:hidden;background:var(--tint);}
+        .bl-card{border:1.5px solid var(--line);border-radius:9px;overflow:hidden;background:#fffdf8;}
         .bl-card .ch{font-family:'Fraunces',serif;font-weight:600;font-size:14px;padding:10px 13px;background:var(--paper2);border-bottom:1.5px solid var(--line);color:var(--crust2);}
-        .bl-line{display:flex;justify-content:space-between;gap:10px;padding:7px 13px;font-size:14px;border-bottom:1px solid var(--paper2);}
+        .bl-line{display:flex;justify-content:space-between;gap:10px;padding:7px 13px;font-size:13px;border-bottom:1px solid var(--paper2);}
         .bl-line:last-child{border-bottom:none;}
         .bl-line .nm{color:var(--ink);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .bl-line .v{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--ink);flex:none;}
-        .bl-line.cat{background:var(--paper);font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);font-weight:600;padding:5px 13px;}
-        .bl-line.hi{background:var(--tint);} .bl-line.hi .v{color:var(--crust);}
+        .bl-line .v{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;color:var(--ink);flex:none;}
+        .bl-line.cat{background:var(--paper);font-size:9.5px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);font-weight:600;padding:5px 13px;}
+        .bl-line.hi{background:#fff4e6;} .bl-line.hi .v{color:var(--crust);}
         .bl-live-top{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:18px;}
-        .bl-clock{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:26px;color:var(--ink);}
-        .bl-clock small{display:block;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);font-weight:400;letter-spacing:.3px;margin-top:2px;}
-        .bl-anchor{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);border-radius:7px;padding:9px 14px;cursor:pointer;}
+        .bl-clock{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;font-size:26px;color:var(--ink);}
+        .bl-clock small{display:block;font-family:'DM Sans';font-size:11px;color:var(--ink2);font-weight:400;letter-spacing:.3px;margin-top:2px;}
+        .bl-anchor{font-family:'DM Sans';font-weight:600;font-size:12px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);border-radius:7px;padding:9px 14px;cursor:pointer;}
         .bl-anchor:hover{background:var(--crust);}
-        .bl-hero{border:2px solid var(--crust);border-radius:11px;background:linear-gradient(180deg,var(--tint),var(--tint));padding:18px 20px;margin-bottom:16px;}
-        .bl-hero.idle{border-color:var(--line);background:var(--tint);}
-        .bl-hero.now{background:linear-gradient(180deg,#fbe3d6,var(--tint));}
-        .bl-hero .lab{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--crust2);font-weight:600;}
+        .bl-hero{border:2px solid var(--crust);border-radius:11px;background:linear-gradient(180deg,#fff7ee,#fffdf8);padding:18px 20px;margin-bottom:16px;}
+        .bl-hero.idle{border-color:var(--line);background:#fffdf8;}
+        .bl-hero.now{background:linear-gradient(180deg,#fbe3d6,#fff7ee);}
+        .bl-hero .lab{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--crust2);font-weight:600;}
         .bl-hero .big{font-family:'Fraunces',serif;font-weight:700;font-size:25px;color:var(--ink);margin:6px 0 5px;line-height:1.12;}
-        .bl-hero .when{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .bl-hero .when{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:14px;color:var(--ink2);}
         .bl-hero .when b{color:var(--crust);}
         .bl-sech{font-family:'Fraunces',serif;font-weight:600;font-size:14px;margin:0 0 10px;color:var(--ink);}
         .bl-then{display:flex;flex-direction:column;gap:2px;margin-bottom:18px;}
         .bl-then .row{display:grid;grid-template-columns:74px 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-radius:7px;background:var(--paper);border:1px solid var(--line);}
         .bl-then .row.hit{border-color:var(--alert);background:var(--alert-bg);}
-        .bl-then .cd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;color:var(--crust2);}
-        .bl-then .nm{font-size:14px;} .bl-then .nm b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .bl-then .ck{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .bl-then .cd{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;font-size:13px;color:var(--crust2);}
+        .bl-then .nm{font-size:13px;} .bl-then .nm b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--crust2);}
+        .bl-then .ck{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);}
         .bl-statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:8px;}
-        .bl-bstat{border:1.5px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--tint);}
-        .bl-bstat .bn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-bstat .st{font-size:14px;color:var(--ink);margin-top:3px;}
-        .bl-bstat .sub{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:2px;}
+        .bl-bstat{border:1.5px solid var(--line);border-radius:8px;padding:9px 11px;background:#fffdf8;}
+        .bl-bstat .bn{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .bl-bstat .st{font-size:13px;color:var(--ink);margin-top:3px;}
+        .bl-bstat .sub{font-size:10px;color:var(--ink2);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;margin-top:2px;}
         .bl-bstat.attn{border-color:var(--crust);background:#fff3e6;}
         .bl-bstat.idle{opacity:.5;} .bl-bstat.done{opacity:.55;}
         .bl-anchor.ghost{background:transparent;color:var(--crust2);}
         .bl-anchor.ghost:hover{background:var(--paper2);}
-        .bl-livestatus{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink);margin-bottom:14px;display:flex;align-items:center;gap:7px;}
+        .bl-livestatus{font-family:'DM Sans';font-size:14px;color:var(--ink);margin-bottom:14px;display:flex;align-items:center;gap:7px;}
         .bl-livestatus b{color:var(--crust2);}
         .bl-livestatus .dot{width:8px;height:8px;border-radius:50%;background:var(--alert);display:inline-block;}
         .lv-wrap{overflow-x:auto;overflow-y:hidden;border:1.5px solid var(--line);border-radius:10px;background:var(--paper);min-width:0;max-width:100%;-webkit-overflow-scrolling:touch;}
         .lv-inner{position:relative;}
         .lv-axis{position:relative;height:22px;border-bottom:1px solid var(--line);}
-        .lv-tick{position:absolute;top:6px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);transform:translateX(-50%);}
+        .lv-tick{position:absolute;top:6px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--ink2);transform:translateX(-50%);}
         .lv-tick::before{content:'';position:absolute;left:50%;top:-6px;width:1px;height:6px;background:var(--line);}
         .lv-row{position:relative;border-bottom:1px solid var(--paper2);}
         .lv-row:last-child{border-bottom:none;}
         .lv-label{position:sticky;left:0;z-index:5;width:96px;height:100%;display:flex;flex-direction:column;justify-content:center;padding-left:10px;background:var(--paper);box-shadow:6px 0 7px -4px rgba(42,29,18,.14);}
-        .lv-label .b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .lv-label .s{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .lv-label .b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+        .lv-label .s{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
         .lv-bar{position:absolute;top:16px;height:24px;border-radius:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;}
         .lv-bar.a{background:var(--active);} .lv-bar.p{background:var(--passive);border:1px solid var(--passive-line);}
-        .lv-lab.in{font-size:14px;font-weight:600;white-space:nowrap;padding:0 4px;}
+        .lv-lab.in{font-size:9.5px;font-weight:600;white-space:nowrap;padding:0 4px;}
         .lv-bar.a .lv-lab.in{color:#fff;} .lv-bar.p .lv-lab.in{color:var(--ink2);}
-        .lv-lab.above{position:absolute;transform:translateX(-50%);font-size:14px;font-weight:600;white-space:nowrap;color:var(--crust2);pointer-events:none;z-index:2;}
+        .lv-lab.above{position:absolute;transform:translateX(-50%);font-size:9px;font-weight:600;white-space:nowrap;color:var(--crust2);pointer-events:none;z-index:2;}
         .lv-now{position:absolute;top:0;width:2px;background:var(--alert);z-index:3;pointer-events:none;}
-        .lv-nowtag{position:absolute;top:0;left:50%;transform:translateX(-50%);background:var(--alert);color:var(--on-ink);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding:1px 5px;border-radius:0 0 5px 5px;white-space:nowrap;}
+        .lv-nowtag{position:absolute;top:0;left:50%;transform:translateX(-50%);background:var(--alert);color:#fff;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;font-weight:600;padding:1px 5px;border-radius:0 0 5px 5px;white-space:nowrap;}
         .bl-livebtns{display:flex;gap:8px;flex-wrap:wrap;}
         .lv-screen.full{position:fixed;inset:0;z-index:100;margin:0;border:none;border-radius:0;background:var(--paper);padding:12px 14px 8px;display:flex;flex-direction:column;}
         .lv-screen.full .bl-note{display:none;}
@@ -3570,56 +3262,56 @@ export default function App() {
         .lv-bar.steam .lv-lab.in,.lv-bar.dry .lv-lab.in{color:#fff;}
         .bl-bakegantt-wrap{margin:10px 0 4px;}
         .bl-bakegantt-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:9px;}
-        .bg-foot-note{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);}
+        .bg-foot-note{font-family:'DM Sans';font-size:12px;color:var(--ink2);}
         .bgleg{display:flex;gap:13px;}
-        .bgk{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);display:flex;align-items:center;gap:5px;}
+        .bgk{font-family:'DM Sans';font-size:10.5px;color:var(--ink2);display:flex;align-items:center;gap:5px;}
         .bgk::before{content:"";width:11px;height:11px;border-radius:3px;display:inline-block;}
         .bgk.pre::before{background:#cba24a;}
         .bgk.steam::before{background:#d98841;}
         .bgk.dry::before{background:#a0501a;}
         .lv-row.recal{cursor:grab;touch-action:none;background:rgba(196,82,31,.05);}
         .lv-row.recal:active{cursor:grabbing;}
-        .bl-recalhint{font-size:14px;color:var(--crust2);background:var(--tint);border:1px solid #f0d6b0;border-radius:7px;padding:8px 11px;margin-bottom:12px;line-height:1.4;}
+        .bl-recalhint{font-size:11.5px;color:var(--crust2);background:#fff4e6;border:1px solid #f0d6b0;border-radius:7px;padding:8px 11px;margin-bottom:12px;line-height:1.4;}
         .bl-cond{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;padding-bottom:14px;border-bottom:1.5px solid var(--line);}
         .bl-unitwrap{display:flex;flex-direction:column;gap:5px;}
         .bl-unittoggle-hd{margin-left:auto;align-self:center;flex:none;height:38px;}
-        .bl-unitwrap label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
+        .bl-unitwrap label{font-size:11px;color:var(--ink2);font-family:'DM Sans';}
         .bl-unittoggle{display:inline-flex;border:1.5px solid var(--line);border-radius:7px;overflow:hidden;height:38px;}
-        .bl-unittoggle button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding:0 13px;border:none;background:var(--white);color:var(--ink2);cursor:pointer;}
+        .bl-unittoggle button{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;font-weight:600;padding:0 13px;border:none;background:#fff;color:var(--ink2);cursor:pointer;}
         .bl-unittoggle button.on{background:var(--crust2);color:var(--paper);}
-        .bl-inoccal{border:1.5px solid var(--line);border-radius:9px;background:var(--tint);padding:12px 14px;margin-bottom:16px;}
-        .bl-inoccal-hd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin-bottom:10px;}
+        .bl-inoccal{border:1.5px solid var(--line);border-radius:9px;background:#fffdf8;padding:12px 14px;margin-bottom:16px;}
+        .bl-inoccal-hd{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin-bottom:10px;}
         .bl-inoccal-rows{display:flex;flex-direction:column;gap:8px;}
         .bl-inoccal .ic-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
         .bl-inoccal .ic-lab{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--ink);width:54px;flex:none;}
-        .bl-inoccal .ic-mid{font-size:14px;color:var(--ink2);}
-        .bl-inoccal input{width:64px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
-        .bl-inoccal .ic-derived{margin-top:10px;font-size:14px;line-height:1.4;color:var(--crust2);font-weight:600;}
+        .bl-inoccal .ic-mid{font-size:12.5px;color:var(--ink2);}
+        .bl-inoccal input{width:64px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--ink);}
+        .bl-inoccal .ic-derived{margin-top:10px;font-size:12.5px;line-height:1.4;color:var(--crust2);font-weight:600;}
         .bl-inoccal .ic-derived.est{color:var(--ink2);font-weight:400;font-style:italic;}
         .bl-feedmode{display:flex;flex-direction:column;gap:5px;}
-        .bl-feedmode>label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .bl-calbtn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;height:38px;padding:0 14px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--crust2);cursor:pointer;}
+        .bl-feedmode>label{font-size:11px;color:var(--ink2);font-family:'DM Sans';}
+        .bl-calbtn{font-family:'DM Sans';font-size:13px;font-weight:600;height:38px;padding:0 14px;border:1.5px solid var(--line);border-radius:7px;background:#fff;color:var(--crust2);cursor:pointer;}
         .bl-calbtn.on{background:var(--crust2);color:var(--paper);border-color:var(--crust2);}
-        .bl-feed em{font-style:normal;font-size:14px;color:var(--crust2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:2px;}
+        .bl-feed em{font-style:normal;font-size:11px;color:var(--crust2);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;margin-top:2px;}
         .bl-feed em.autoref{color:var(--ink2);opacity:.75;}
         .bl-levcard.caution{border-color:#c9961f;}
-        .bl-levcard .lcaution{font-size:14px;color:#8a6a14;background:#fbf2da;padding:8px 13px;line-height:1.4;}
-        .bl-levcard.retarded{border-color:var(--blue);}
-        .bl-levcard.retarded .lwater{background:linear-gradient(180deg,#e7eff5,var(--tint));}
-        .bl-levcard.retarded .lwater .wt{color:var(--blue);}
-        .lretard{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;white-space:nowrap;}
-        .lretard input{width:15px;height:15px;accent-color:var(--blue);cursor:pointer;}
-        .bl-levcard .lrow.retardrow{color:var(--blue);}
-        .bl-levcard .lrow.retardrow b,.bl-levcard .lrow.retardrow em{color:var(--blue);font-style:normal;}
-        .bl-levcard .lretardnote{font-size:14px;color:var(--blue);background:var(--tint-c);padding:8px 13px;line-height:1.4;}
+        .bl-levcard .lcaution{font-size:11px;color:#8a6a14;background:#fbf2da;padding:8px 13px;line-height:1.4;}
+        .bl-levcard.retarded{border-color:#3a6ea5;}
+        .bl-levcard.retarded .lwater{background:linear-gradient(180deg,#e7eff5,#fffdf8);}
+        .bl-levcard.retarded .lwater .wt{color:#2f6090;}
+        .lretard{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink2);font-family:'DM Sans';cursor:pointer;white-space:nowrap;}
+        .lretard input{width:15px;height:15px;accent-color:#3a6ea5;cursor:pointer;}
+        .bl-levcard .lrow.retardrow{color:#2f6090;}
+        .bl-levcard .lrow.retardrow b,.bl-levcard .lrow.retardrow em{color:#2f6090;font-style:normal;}
+        .bl-levcard .lretardnote{font-size:11px;color:#2f6090;background:#eaf1f8;padding:8px 13px;line-height:1.4;}
         .bl-cond .bl-field2{width:150px;}
-        .bl-feed{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);display:flex;flex-direction:column;align-items:flex-end;}
-        .bl-feed b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:22px;font-weight:600;color:var(--crust);}
+        .bl-feed{margin-left:auto;font-family:'DM Sans';font-size:13px;color:var(--ink2);display:flex;flex-direction:column;align-items:flex-end;}
+        .bl-feed b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:22px;font-weight:600;color:var(--crust);}
         .bl-levparams{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;}
         .bl-levread{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;margin-bottom:8px;}
         .bl-levread .lr-nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);}
-        .bl-levread .lr-spec{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;}
-        .bl-levread .lr-exp{font-size:14px;color:var(--ink2);font-style:italic;}
+        .bl-levread .lr-spec{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11.5px;color:var(--crust2);font-weight:600;}
+        .bl-levread .lr-exp{font-size:11px;color:var(--ink2);font-style:italic;}
         .bl-levparams .nm{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--ink);width:90px;flex:none;padding-bottom:6px;}
         .bl-levparams .bl-field2{width:96px;}
         .bl-levbuilds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:16px;}
@@ -3627,108 +3319,108 @@ export default function App() {
         .bl-fsmatrix{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1.5px solid var(--line);border-radius:11px;background:var(--cream);margin-bottom:12px;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .fsm-head,.fsm-row{display:grid;grid-template-columns:minmax(132px,1.1fr) repeat(3,minmax(112px,1fr));min-width:520px;}
         .fsm-head{background:var(--chrome2);}
-        .fsm-head span{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;padding:10px 11px;}
+        .fsm-head span{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;padding:10px 11px;}
         .fsm-head .fsm-rl{color:var(--chrome-t);}
         .fsm-row{border-top:1px solid var(--line);}
         .fsm-row .fsm-rl{display:flex;flex-direction:column;gap:2px;justify-content:center;padding:9px 11px;border-right:1px solid var(--line);position:relative;}
         .fsm-name{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);background:transparent;border:none;border-bottom:1.5px solid transparent;padding:1px 0;width:100%;}
         .fsm-name:focus{outline:none;border-bottom-color:var(--crust);}
         .fsm-name::placeholder{color:var(--ink2);}
-        .fsm-sub{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--sand);font-weight:600;}
+        .fsm-sub{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;letter-spacing:.3px;text-transform:uppercase;color:var(--sand);font-weight:600;}
         .fsm-rl .ing-x{position:absolute;top:5px;right:5px;width:24px;height:24px;font-size:14px;}
         .fsm-cell{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 8px;border-right:1px solid var(--line);}
         .fsm-cell:last-child{border-right:none;}
         .fsm-cell.ok{background:#f1f7ec;}
         .fsm-cell.bad{background:#fdf3f1;}
         .fsm-input{display:flex;align-items:center;gap:3px;}
-        .fsm-input input{width:62px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;padding:6px 7px;border:1.5px solid var(--line);border-radius:7px;text-align:right;background:var(--white);color:var(--ink);}
-        .fsm-input span{font-size:14px;color:var(--ink2);}
+        .fsm-input input{width:62px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;font-weight:600;padding:6px 7px;border:1.5px solid var(--line);border-radius:7px;text-align:right;background:#fff;color:var(--ink);}
+        .fsm-input span{font-size:11px;color:var(--ink2);}
         .fsm-meta{display:flex;align-items:center;gap:7px;min-height:18px;}
-        .fsm-ts{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);background:transparent;border:none;cursor:pointer;padding:1px 5px;border-radius:5px;font-weight:600;}
+        .fsm-ts{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--crust2);background:transparent;border:none;cursor:pointer;padding:1px 5px;border-radius:5px;font-weight:600;}
         .fsm-ts:hover{background:var(--paper2);}
         .fsm-ts.none{color:var(--ink2);opacity:.45;cursor:default;}
-        .fsm-flag{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;}
+        .fsm-flag{font-family:'DM Sans';font-size:11px;font-weight:700;}
         .fsm-flag.ok{color:#3f7a2e;}
         .fsm-flag.bad{color:var(--alert);}
         /* Levain Gantt */
         .bl-lev-gantt{margin-top:18px;background:var(--chrome2);border-radius:12px;padding:16px 16px 12px;}
         .lg-title{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-t);margin-bottom:14px;display:flex;align-items:center;gap:8px;}
-        .lg-title::before{content:'◆';font-size:14px;color:var(--crust);}
+        .lg-title::before{content:'◆';font-size:8px;color:var(--crust);}
         .lg-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
         .lg-inner{min-width:520px;position:relative;}
         .lg-axis{position:relative;height:18px;margin-left:96px;border-bottom:1px solid rgba(245,239,227,.14);}
-        .lg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
+        .lg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;color:var(--chrome-m);}
         .lg-tick::after{content:'';position:absolute;top:14px;left:50%;width:1px;height:6px;background:rgba(245,239,227,.14);}
         .lg-row{display:flex;align-items:center;height:46px;}
         .lg-rowlabel{width:96px;flex:none;display:flex;flex-direction:column;line-height:1.2;padding-right:8px;}
-        .lg-rowlabel b{font-family:'Fraunces',serif;font-size:14px;color:var(--chrome-t);font-weight:600;}
-        .lg-rowlabel span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
+        .lg-rowlabel b{font-family:'Fraunces',serif;font-size:13px;color:var(--chrome-t);font-weight:600;}
+        .lg-rowlabel span{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;color:var(--chrome-m);}
         .lg-track{position:relative;flex:1;height:100%;}
         .lg-bar{position:absolute;top:50%;transform:translateY(-50%);height:13px;border-radius:3px;}
         .lg-bar.build{background:linear-gradient(90deg,#8a4a14,var(--crust));}
-        .lg-bar.retard{background:repeating-linear-gradient(45deg,var(--blue),var(--blue) 5px,var(--blue) 5px,var(--blue) 10px);}
+        .lg-bar.retard{background:repeating-linear-gradient(45deg,#2f6090,#2f6090 5px,#3a6ea5 5px,#3a6ea5 10px);}
         .lg-mark{position:absolute;top:0;height:100%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;}
         .lg-mark .lg-dot{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--chrome2);}
         .lg-mark.feed .lg-dot{background:var(--chrome-m);}
         .lg-mark.peak .lg-dot{background:#f0c000;}
         .lg-mark.mix .lg-dot{background:var(--crust);}
-        .lg-mlab{position:absolute;top:-2px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);white-space:nowrap;transform:translateX(-50%);}
+        .lg-mlab{position:absolute;top:-2px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:8.5px;color:var(--chrome-m);white-space:nowrap;transform:translateX(-50%);}
         .lg-mark.feed .lg-mlab{left:50%;}
         .lg-mark.peak .lg-mlab{top:auto;bottom:-2px;left:50%;color:#e8c44a;}
         .lg-mark.mix .lg-mlab{left:50%;color:var(--crust);}
         .lg-legend{display:flex;gap:14px;margin-top:8px;margin-left:96px;}
-        .lg-key{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
+        .lg-key{font-family:'DM Sans';font-size:10px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
         .lg-key.build::before{content:'';width:14px;height:8px;border-radius:2px;background:var(--crust);}
-        .lg-key.retard::before{content:'';width:14px;height:8px;border-radius:2px;background:repeating-linear-gradient(45deg,var(--blue),var(--blue) 3px,var(--blue) 3px,var(--blue) 6px);}
+        .lg-key.retard::before{content:'';width:14px;height:8px;border-radius:2px;background:repeating-linear-gradient(45deg,#2f6090,#2f6090 3px,#3a6ea5 3px,#3a6ea5 6px);}
         .lg-key.peakk{color:#e8c44a;}
         /* Bake Gantt */
         .bl-bake-gantt{margin:10px 14px 4px;background:var(--chrome2);border-radius:10px;padding:14px 14px 10px;}
         .bg-axis{position:relative;height:16px;margin-left:84px;border-bottom:1px solid rgba(245,239,227,.14);margin-bottom:4px;}
-        .bg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
+        .bg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;color:var(--chrome-m);}
         .bg-tick::after{content:'';position:absolute;top:12px;left:50%;width:1px;height:5px;background:rgba(245,239,227,.14);}
         .bg-preheat{position:absolute;height:9px;margin-top:2px;background:repeating-linear-gradient(45deg,rgba(176,144,112,.3),rgba(176,144,112,.3) 4px,transparent 4px,transparent 8px);border-radius:2px;margin-left:84px;display:none;}
         .bg-row{display:flex;align-items:center;height:30px;}
         .bg-rowlabel{width:84px;flex:none;display:flex;flex-direction:column;line-height:1.15;padding-right:8px;}
-        .bg-rowlabel b{font-family:'Fraunces',serif;font-size:14px;color:var(--chrome-t);font-weight:600;}
-        .bg-rowlabel span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
+        .bg-rowlabel b{font-family:'Fraunces',serif;font-size:12px;color:var(--chrome-t);font-weight:600;}
+        .bg-rowlabel span{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:9px;color:var(--chrome-m);}
         .bg-track{position:relative;flex:1;height:100%;}
         .bg-bar{position:absolute;top:50%;transform:translateY(-50%);height:13px;}
         .bg-bar.steam{background:repeating-linear-gradient(45deg,#5a86a8,#5a86a8 4px,#6f97b5 4px,#6f97b5 8px);border-radius:3px 0 0 3px;}
         .bg-bar.dry{background:linear-gradient(90deg,var(--crust),#8a4a14);border-radius:0 3px 3px 0;}
         .bg-vent{position:absolute;top:50%;transform:translateY(-50%);width:2px;height:18px;background:var(--chrome-t);}
         .bg-legend{display:flex;gap:14px;margin-top:8px;margin-left:84px;}
-        .bg-key{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
+        .bg-key{font-family:'DM Sans';font-size:10px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
         .bg-key.steam::before{content:'';width:14px;height:8px;border-radius:2px;background:repeating-linear-gradient(45deg,#5a86a8,#5a86a8 3px,#6f97b5 3px,#6f97b5 6px);}
         .bg-key.dry::before{content:'';width:14px;height:8px;border-radius:2px;background:var(--crust);}
         .bl-levcard{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--cream);min-width:0;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-levcard.warn{border-color:var(--alert);}
         .bl-levcard .lh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 14px;background:var(--chrome2);border-bottom:none;}
         .bl-levcard .lh .nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--chrome-t);}
-        .bl-levcard .lh .sv{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);font-weight:600;}
-        .bl-levcard .lwater{display:flex;flex-direction:column;align-items:center;padding:14px 8px 12px;background:linear-gradient(180deg,var(--tint-c),var(--tint));border-bottom:1px dashed var(--line);}
-        .bl-levcard .lwater .wt{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:30px;color:var(--teal);line-height:1;}
-        .bl-levcard .lwater .wl{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-top:4px;}
+        .bl-levcard .lh .sv{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:10px;color:var(--chrome-m);font-weight:600;}
+        .bl-levcard .lwater{display:flex;flex-direction:column;align-items:center;padding:14px 8px 12px;background:linear-gradient(180deg,#eef4f6,#fffdf8);border-bottom:1px dashed var(--line);}
+        .bl-levcard .lwater .wt{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:30px;color:#1f6f86;line-height:1;}
+        .bl-levcard .lwater .wl{font-size:10px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-top:4px;}
         .bl-levcard.warn .lwater{background:var(--alert-bg);} .bl-levcard.warn .lwater .wt{color:var(--alert);}
         .bl-levcard .lrows{padding:4px 0;border-bottom:1px dashed var(--line);}
-        .bl-levcard .lrow{display:flex;justify-content:space-between;gap:8px;padding:5px 13px;font-size:14px;color:var(--ink2);}
-        .bl-levcard .lrow b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);font-weight:600;}
-        .bl-levcard .lrow em{font-style:normal;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;}
+        .bl-levcard .lrow{display:flex;justify-content:space-between;gap:8px;padding:5px 13px;font-size:12px;color:var(--ink2);}
+        .bl-levcard .lrow b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;color:var(--crust2);font-weight:600;}
+        .bl-levcard .lrow em{font-style:normal;color:var(--ink2);font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;}
         .bl-levcard .lmix{padding:4px 0;}
-        .bl-levcard .ing{display:flex;justify-content:space-between;gap:10px;padding:6px 13px;font-size:14px;}
-        .bl-levcard .ing span:last-child{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
+        .bl-levcard .ing{display:flex;justify-content:space-between;gap:10px;padding:6px 13px;font-size:13px;}
+        .bl-levcard .ing span:last-child{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:600;}
         .bl-levcard .ing.tot{background:var(--paper);font-weight:600;border-top:1.5px solid var(--ink);color:var(--crust2);}
-        .bl-levcard .lbuffer{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:5px 13px 7px;font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
+        .bl-levcard .lbuffer{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:5px 13px 7px;font-size:11px;color:var(--ink2);font-family:'DM Sans';}
         .bl-levcard .lbuffer-tog{display:flex;align-items:center;gap:7px;cursor:pointer;}
         .bl-levcard .lbuffer-tog input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .bl-levcard .lbuffer-pct{display:flex;align-items:center;gap:3px;color:var(--crust2);font-weight:600;}
-        .bl-levcard .lbuffer-pct input{width:50px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);text-align:right;}
-        .bl-levcard .lwarn{font-size:14px;color:var(--alert);background:var(--alert-bg);padding:8px 13px;line-height:1.4;}
+        .bl-levcard .lbuffer-pct input{width:50px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);text-align:right;}
+        .bl-levcard .lwarn{font-size:11px;color:var(--alert);background:var(--alert-bg);padding:8px 13px;line-height:1.4;}
         @media (max-width:600px){
           .bl-root{padding:0 12px 34px;}
           .bl-head{margin:0 -12px;padding:12px 12px 0;}
           .bl-tabs{margin:0 -12px 20px;padding:11px 14px;}
-          .bl-brandstrip{flex-wrap:wrap;} .bl-runnav{width:100%;margin-left:0;margin-top:2px;} .bl-runnav button{flex:1 1 auto;min-width:0;min-height:40px;padding:8px 6px;font-size:14px;white-space:nowrap;}
-          .bl-title{font-size:20px;} .bl-title small{font-size:14px;letter-spacing:1.8px;} .bl-hap-logo{height:33px;} .bl-prodname{font-size:21px;}
+          .bl-brandstrip{flex-wrap:wrap;} .bl-runnav{width:100%;margin-left:0;margin-top:2px;} .bl-runnav button{flex:1 1 auto;min-width:0;min-height:40px;padding:8px 6px;font-size:12px;white-space:nowrap;}
+          .bl-title{font-size:20px;} .bl-title small{font-size:9px;letter-spacing:1.8px;} .bl-hap-logo{height:33px;} .bl-prodname{font-size:21px;}
           .bl-hap-logo-sm{height:32px;} .bl-prodname-sm{font-size:20px;}
           .bl-panel{padding:13px;}
           /* 16px inputs stop iOS zoom-on-tap; taller targets for fingers */
@@ -3747,15 +3439,15 @@ export default function App() {
           /* food safety: narrower columns so two readings show before scroll */
           .fsm-head,.fsm-row{grid-template-columns:minmax(104px,1fr) repeat(3,minmax(96px,1fr));min-width:440px;}
           /* lift the smallest labels off the floor for scannability */
-          .bl-subhead{font-size:14px;}
-          .bl-note{font-size:14px;}
-          .lr-spec,.dc-bake,.dc-date{font-size:14px;}
-          .ing-pct.main b{font-size:14px;}
-          .fsm-sub{font-size:14px;}
-          .fsm-ts{font-size:14px;}
-          .bl-field2 label{font-size:14px;}
-          .bl-fixed .cell label{font-size:14px;}
-          .bl-lev-exp label,.bl-lev-grid label{font-size:14px;}
+          .bl-subhead{font-size:11.5px;}
+          .bl-note{font-size:13px;}
+          .lr-spec,.dc-bake,.dc-date{font-size:12px;}
+          .ing-pct.main b{font-size:8.5px;}
+          .fsm-sub{font-size:10px;}
+          .fsm-ts{font-size:12px;}
+          .bl-field2 label{font-size:11.5px;}
+          .bl-fixed .cell label{font-size:11px;}
+          .bl-lev-exp label,.bl-lev-grid label{font-size:11px;}
           .bl-rec-top{grid-template-columns:1fr 1fr;}
           .bl-rec-top > div:first-child{grid-column:1 / -1;}
           .ing-x{width:38px;height:40px;font-size:17px;}
@@ -3769,39 +3461,39 @@ export default function App() {
         .bl-mixwater-btn.alt:hover{background:#1f2d33;}
         .bl-mixwater-btn:disabled{opacity:.45;cursor:not-allowed;}
         .label-print-overlay{position:fixed;inset:0;z-index:300;background:#241811;overflow:auto;}
-        .label-print-ui{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:13px 18px;background:#1a0f07;color:var(--tint);font-family:'Hanken Grotesk',sans-serif;}
+        .label-print-ui{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:13px 18px;background:#1a0f07;color:#f5efe3;font-family:'DM Sans',sans-serif;}
         .label-print-ui .lpu-title{font-family:'Fraunces',serif;font-weight:600;font-size:18px;display:flex;flex-direction:column;line-height:1.15;}
-        .label-print-ui .lpu-title small{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:500;font-size:11px;color:#b09070;}
-        .lpu-ctl{display:flex;align-items:center;gap:7px;font-size:14px;color:#b09070;font-weight:600;}
-        .lpu-ctl select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border-radius:8px;border:1.5px solid rgba(245,239,227,.18);background:#2f1c0f;color:var(--tint);cursor:pointer;}
-        .lpu-ctl.sm input{width:58px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:7px 8px;border-radius:7px;border:1.5px solid rgba(245,239,227,.18);background:#2f1c0f;color:var(--tint);text-align:right;}
-        .lpu-ctl.sm em{font-style:normal;font-size:14px;}
+        .label-print-ui .lpu-title small{font-family:'DM Sans';font-weight:500;font-size:11px;color:#b09070;}
+        .lpu-ctl{display:flex;align-items:center;gap:7px;font-size:12px;color:#b09070;font-weight:600;}
+        .lpu-ctl select{font-family:'DM Sans';font-size:13px;padding:8px 10px;border-radius:8px;border:1.5px solid rgba(245,239,227,.18);background:#2f1c0f;color:#f5efe3;cursor:pointer;}
+        .lpu-ctl.sm input{width:58px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:13px;padding:7px 8px;border-radius:7px;border:1.5px solid rgba(245,239,227,.18);background:#2f1c0f;color:#f5efe3;text-align:right;}
+        .lpu-ctl.sm em{font-style:normal;font-size:11px;}
         .lpu-spacer{flex:1;}
-        .lpu-print{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;padding:11px 18px;border:none;border-radius:9px;background:#b5651d;color:#fff;cursor:pointer;}
+        .lpu-print{font-family:'DM Sans';font-weight:700;font-size:14px;padding:11px 18px;border:none;border-radius:9px;background:#b5651d;color:#fff;cursor:pointer;}
         .lpu-print:hover{background:#8a4a14;}
-        .lpu-close{flex:none;border:none;background:rgba(245,239,227,.12);color:var(--tint);border-radius:8px;width:36px;height:36px;font-size:19px;line-height:1;cursor:pointer;}
-        .label-print-hint{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:12px;color:#d8c4a8;background:#2f1c0f;padding:9px 18px;line-height:1.45;}
-        .label-print-hint b{color:var(--tint);}
+        .lpu-close{flex:none;border:none;background:rgba(245,239,227,.12);color:#f5efe3;border-radius:8px;width:36px;height:36px;font-size:19px;line-height:1;cursor:pointer;}
+        .label-print-hint{font-family:'DM Sans';font-size:12px;color:#d8c4a8;background:#2f1c0f;padding:9px 18px;line-height:1.45;}
+        .label-print-hint b{color:#f5efe3;}
         .label-stage{display:flex;justify-content:center;padding:24px 12px 48px;zoom:.62;}
         .label-sheets{display:flex;flex-direction:column;gap:22px;}
-        .label-sheet{background:var(--white);box-shadow:0 6px 30px rgba(0,0,0,.45);}
+        .label-sheet{background:#fff;box-shadow:0 6px 30px rgba(0,0,0,.45);}
         .label-copies{max-width:340px;margin:0 auto 8px;padding:9px 12px;background:rgba(255,255,255,.06);border:1px solid rgba(245,239,227,.16);border-radius:10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;}
-        .lcp-hd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:#b09070;}
-        .lcp-item{display:flex;align-items:center;gap:5px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--tint);}
-        .lcp-item input{width:44px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 5px;border:1px solid rgba(245,239,227,.3);border-radius:5px;background:rgba(245,239,227,.1);color:var(--tint);text-align:center;}
+        .lcp-hd{font-family:'DM Sans';font-size:11.5px;color:#b09070;}
+        .lcp-item{display:flex;align-items:center;gap:5px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:#f5efe3;}
+        .lcp-item input{width:44px;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:12px;padding:3px 5px;border:1px solid rgba(245,239,227,.3);border-radius:5px;background:rgba(245,239,227,.1);color:#f5efe3;text-align:center;}
         .label-skipmap{max-width:340px;margin:0 auto 4px;padding:10px 12px;background:rgba(255,255,255,.06);border:1px solid rgba(245,239,227,.16);border-radius:10px;}
-        .lsm-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:#b09070;margin-bottom:8px;}
-        .lsm-reset{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid rgba(245,239,227,.28);background:transparent;color:var(--tint);cursor:pointer;white-space:nowrap;}
+        .lsm-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;font-family:'DM Sans';font-size:11.5px;color:#b09070;margin-bottom:8px;}
+        .lsm-reset{font-family:'DM Sans';font-size:11px;font-weight:600;padding:3px 9px;border-radius:6px;border:1px solid rgba(245,239,227,.28);background:transparent;color:#f5efe3;cursor:pointer;white-space:nowrap;}
         .lsm-grid{display:grid;gap:5px;}
-        .lsm-cell{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;height:30px;border:1.5px solid rgba(245,239,227,.3);border-radius:5px;background:rgba(245,239,227,.1);cursor:pointer;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--tint);}
+        .lsm-cell{position:relative;display:flex;align-items:center;justify-content:center;gap:5px;height:30px;border:1.5px solid rgba(245,239,227,.3);border-radius:5px;background:rgba(245,239,227,.1);cursor:pointer;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:#f5efe3;}
         .lsm-cell.off{background:transparent;border-style:dashed;border-color:rgba(245,239,227,.16);color:rgba(245,239,227,.32);}
         .lsm-cell input{width:14px;height:14px;accent-color:#b5651d;cursor:pointer;margin:0;}
-        .label-cell{box-sizing:border-box;width:100%;height:100%;overflow:hidden;padding:0.13in 0.16in;display:flex;flex-direction:row;gap:0.16in;color:var(--ink);font-family:'Hanken Grotesk',sans-serif;}
-        .lc-left{flex:none;width:1.55in;display:flex;flex-direction:column;justify-content:center;border-right:1pt solid var(--ink);padding-right:0.14in;overflow:hidden;}
-        .lc-left .lc-n{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:11pt;color:#fff;background:var(--ink);border-radius:3pt;padding:1.5pt 6pt;align-self:flex-start;margin-bottom:5pt;letter-spacing:.5pt;}
+        .label-cell{box-sizing:border-box;width:100%;height:100%;overflow:hidden;padding:0.13in 0.16in;display:flex;flex-direction:row;gap:0.16in;color:#1a1a1a;font-family:'DM Sans',sans-serif;}
+        .lc-left{flex:none;width:1.55in;display:flex;flex-direction:column;justify-content:center;border-right:1pt solid #1a1a1a;padding-right:0.14in;overflow:hidden;}
+        .lc-left .lc-n{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:11pt;color:#fff;background:#1a1a1a;border-radius:3pt;padding:1.5pt 6pt;align-self:flex-start;margin-bottom:5pt;letter-spacing:.5pt;}
         .lc-left .lc-name{font-family:'Fraunces',serif;font-weight:600;font-size:17pt;line-height:1.04;}
         .lc-left .lc-tot{margin-top:auto;display:flex;flex-direction:column;gap:1pt;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:7.5pt;line-height:1.25;color:#333;border-top:0.5pt solid #bbb;padding-top:2.5pt;}
-        .lc-left .lc-tot b{font-weight:400;color:var(--ink);}
+        .lc-left .lc-tot b{font-weight:400;color:#1a1a1a;}
         .lc-right{flex:1;display:flex;flex-direction:column;min-width:0;}
         .lc-lines{flex:1;display:flex;flex-direction:column;gap:1pt;justify-content:center;}
         .lc-line{display:flex;justify-content:space-between;align-items:baseline;gap:6pt;font-size:9pt;line-height:1.3;}
@@ -3809,51 +3501,51 @@ export default function App() {
         .lc-line .lc-g{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;flex:none;}
         .pnum{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;}
         .lc-foot{font-size:7pt;color:#555;border-top:0.5pt solid #ccc;padding-top:2pt;margin-top:3pt;}
-        .ms-crop{position:absolute;background:var(--ink);}
-        .ms-form{position:relative;box-sizing:border-box;width:4in;height:6.5in;overflow:hidden;background:var(--white);color:var(--ink);font-family:'Hanken Grotesk',sans-serif;}
+        .ms-crop{position:absolute;background:#1a1a1a;}
+        .ms-form{position:relative;box-sizing:border-box;width:4in;height:6.5in;overflow:hidden;background:#fff;color:#1a1a1a;font-family:'DM Sans',sans-serif;}
         .ms-clip{height:0.5in;}
-        .ms-top{box-sizing:border-box;height:2.95in;padding:0.1in 0.16in 0.06in;border-bottom:1pt solid var(--ink);display:flex;flex-direction:column;gap:0.06in;overflow:hidden;}
+        .ms-top{box-sizing:border-box;height:2.95in;padding:0.1in 0.16in 0.06in;border-bottom:1pt solid #1a1a1a;display:flex;flex-direction:column;gap:0.06in;overflow:hidden;}
         .ms-hd{display:flex;align-items:center;gap:0.1in;}
-        .ms-n{flex:none;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:15.6pt;color:#fff;background:var(--ink);border-radius:3pt;padding:2pt 7pt;}
+        .ms-n{flex:none;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:15.6pt;color:#fff;background:#1a1a1a;border-radius:3pt;padding:2pt 7pt;}
         .ms-title{flex:1;min-width:0;}
         .ms-name{font-family:'Fraunces',serif;font-weight:600;font-size:14.4pt;line-height:1.05;}
         .ms-name.sm{font-size:12.6pt;}
         .ms-name.xs{font-size:10.8pt;}
-        .ms-sub{font-family:'Hanken Grotesk',sans-serif;font-weight:500;font-size:7.6pt;color:var(--ink2);margin-top:2pt;}
+        .ms-sub{font-family:'DM Sans',sans-serif;font-weight:500;font-size:7.6pt;color:#444;margin-top:2pt;}
         .ms-cols{flex:1;display:flex;gap:0.12in;min-height:0;overflow:hidden;}
         .ms-ing{flex:none;width:1.7in;display:flex;flex-direction:column;}
         .ms-right{flex:1;min-width:0;display:flex;flex-direction:column;gap:calc(4pt * var(--ms-t,1));}
-        .ms-ddt{display:flex;justify-content:space-between;align-items:center;gap:4pt;border:1.25pt solid var(--ink);border-radius:4pt;padding:2pt 6pt;line-height:1.1;}
-        .ms-ddt span{font-size:calc(6.5pt * var(--ms-t,1));text-transform:uppercase;letter-spacing:.5pt;color:var(--ink2);}
+        .ms-ddt{display:flex;justify-content:space-between;align-items:center;gap:4pt;border:1.25pt solid #1a1a1a;border-radius:4pt;padding:2pt 6pt;line-height:1.1;}
+        .ms-ddt span{font-size:calc(6.5pt * var(--ms-t,1));text-transform:uppercase;letter-spacing:.5pt;color:#444;}
         .ms-ddt b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:calc(15.6pt * var(--ms-t,1));}
         .ms-bh{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:calc(7pt * var(--ms-s,1));font-weight:700;letter-spacing:.6pt;text-transform:uppercase;color:#fff;background:#4a4a4a;padding:1pt 4pt;margin-top:2pt;}
         .ms-row{display:flex;justify-content:space-between;align-items:baseline;gap:4pt;font-size:calc(9.4pt * var(--ms-s,1));line-height:1.2;border-bottom:0.4pt solid #d6d6d6;}
         .ms-rn{min-width:0;overflow-wrap:anywhere;}
         .ms-row.has-sub{flex-wrap:wrap;}
-        .ms-rsub{flex:1 0 100%;text-align:right;font-size:.74em;line-height:1.1;color:var(--ink2);margin-top:-1pt;padding-bottom:1pt;}
+        .ms-rsub{flex:1 0 100%;text-align:right;font-size:.74em;line-height:1.1;color:#444;margin-top:-1pt;padding-bottom:1pt;}
         .ms-rg{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;flex:none;font-size:.94em;}
-        .ms-rg em{font-style:normal;font-weight:500;font-size:.8em;color:var(--ink2);margin-left:3pt;}
+        .ms-rg em{font-style:normal;font-weight:500;font-size:.8em;color:#444;margin-left:3pt;}
         .ms-steps{margin:0;padding:0 0 0 0.15in;font-size:calc(8.9pt * var(--ms-t,1));line-height:1.3;}
         .ms-steps li{margin-bottom:calc(2.5pt * var(--ms-t,1));}
         .ms-bot{box-sizing:border-box;height:3.05in;padding:0.05in 0.16in 0.06in;display:flex;flex-direction:column;gap:0.035in;overflow:hidden;}
         .ms-fr{display:flex;gap:0.12in;}
-        .ms-f{flex:1;min-width:0;display:flex;flex-direction:column;font-size:7.2pt;line-height:1.1;color:var(--ink2);}
-        .ms-f i{display:block;height:0.19in;border-bottom:0.75pt solid var(--ink);}
+        .ms-f{flex:1;min-width:0;display:flex;flex-direction:column;font-size:7.2pt;line-height:1.1;color:#444;}
+        .ms-f i{display:block;height:0.19in;border-bottom:0.75pt solid #1a1a1a;}
         .ms-prog{border-collapse:collapse;width:100%;table-layout:fixed;}
-        .ms-prog th{font-size:7pt;line-height:1.1;font-weight:600;color:var(--ink2);text-align:left;padding:0 0 1pt 2pt;border-bottom:0.75pt solid var(--ink);}
+        .ms-prog th{font-size:7pt;line-height:1.1;font-weight:600;color:#444;text-align:left;padding:0 0 1pt 2pt;border-bottom:0.75pt solid #1a1a1a;}
         .ms-prog td{padding:0;height:0.22in;border-bottom:0.5pt solid #999;border-right:0.5pt solid #ccc;}
         .ms-prog td:last-child{border-right:none;}
-        .ms-prog td.lbl{padding-left:2pt;font-size:8pt;font-weight:600;color:var(--ink);vertical-align:middle;}
-        .ms-notes{flex:none;display:flex;flex-direction:column;font-size:7.2pt;line-height:1.1;color:var(--ink2);}
+        .ms-prog td.lbl{padding-left:2pt;font-size:8pt;font-weight:600;color:#1a1a1a;vertical-align:middle;}
+        .ms-notes{flex:none;display:flex;flex-direction:column;font-size:7.2pt;line-height:1.1;color:#444;}
         .ms-rules{flex:none;height:0.66in;overflow:hidden;}
         .ms-rules i{display:block;height:0.22in;border-bottom:0.5pt solid #999;}
         @media print { .ms-form, .ms-form *, .ms-crop { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         @media (max-width:600px){ .label-stage{zoom:.42;} .label-print-ui{gap:9px;padding:11px 12px;} .lpu-spacer{flex-basis:100%;height:0;} }
         @media print {
           @page { size: 8.5in 11in; margin: 0; }
-          html, body { background:var(--white) !important; }
+          html, body { background:#fff !important; }
           .bl-root { display: none !important; }
-          .label-print-overlay { position: static !important; inset:auto !important; background:var(--white) !important; overflow:visible !important; }
+          .label-print-overlay { position: static !important; inset:auto !important; background:#fff !important; overflow:visible !important; }
           .label-print-ui, .label-print-hint, .label-skipmap, .label-copies { display: none !important; }
           .label-stage { zoom:1 !important; padding:0 !important; display:block !important; }
           .label-sheets { gap:0 !important; display:block !important; }
@@ -3861,57 +3553,57 @@ export default function App() {
           .label-sheet:last-child { break-after:auto; page-break-after:auto; }
         }
         .bl-optimize{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 2px;padding:9px 11px;background:var(--paper);border:1px solid var(--line);border-radius:8px;}
-        .bl-optimize.warn{font-size:14px;color:var(--alert);background:var(--alert-bg);border-color:var(--alert);}
-        .bl-optimize .opt-stat{display:flex;gap:9px;align-items:center;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);margin-right:2px;white-space:nowrap;}
+        .bl-optimize.warn{font-size:12px;color:var(--alert);background:var(--alert-bg);border-color:var(--alert);}
+        .bl-optimize .opt-stat{display:flex;gap:9px;align-items:center;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);margin-right:2px;white-space:nowrap;}
         .bl-optimize .opt-stat span:first-child{font-weight:700;color:var(--crust2);}
-        .opt-chip{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:7px;padding:7px 11px;display:inline-flex;align-items:center;gap:5px;}
+        .opt-chip{font-family:'DM Sans';font-size:12px;font-weight:600;cursor:pointer;border:1px solid var(--line);background:var(--cream);color:var(--ink);border-radius:7px;padding:7px 11px;display:inline-flex;align-items:center;gap:5px;}
         .opt-chip:hover{border-color:var(--crust);color:var(--crust2);}
-        .opt-chip em{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
+        .opt-chip em{font-style:normal;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);}
         .bl-timer-done{background:var(--alert-bg);border:1.5px solid var(--alert);animation:tflash 1.1s steps(1) infinite;}
         @keyframes tflash{50%{background:var(--cream);}}
         .bl-timer-done .td-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 2px;flex-wrap:wrap;}
         .td-info{display:flex;align-items:center;gap:11px;flex-wrap:wrap;}
-        .td-info .td-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:17px;color:var(--ink);}
+        .td-info .td-b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:17px;color:var(--ink);}
         .td-info .td-ph{font-family:'Fraunces',serif;font-size:18px;color:var(--ink);}
-        .td-info .td-done{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;letter-spacing:1.5px;color:var(--alert);}
-        .td-stop{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 20px;background:var(--alert);color:var(--on-ink);flex:none;}
+        .td-info .td-done{font-family:'DM Sans';font-weight:700;font-size:12px;letter-spacing:1.5px;color:var(--alert);}
+        .td-stop{font-family:'DM Sans';font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 20px;background:var(--alert);color:#fff;flex:none;}
         .td-acts{display:flex;align-items:center;gap:9px;flex:none;flex-wrap:wrap;}
-        .td-next{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 18px;background:var(--ink);color:var(--paper);}
+        .td-next{font-family:'DM Sans';font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 18px;background:var(--ink);color:var(--paper);}
         .td-next:hover{background:var(--chrome2);}
-        .bl-timer-empty{font-size:14px;color:var(--ink2);}
+        .bl-timer-empty{font-size:13px;color:var(--ink2);}
         .bl-timer-active{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;}
         .ta-card{border:none;border-radius:16px;padding:26px 28px;background:var(--chrome);box-shadow:0 4px 16px rgba(26,15,7,.18);}
         .ta-top{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
-        .ta-top .ta-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:22px;color:var(--chrome-t);}
+        .ta-top .ta-b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:22px;color:var(--chrome-t);}
         .ta-top .ta-ph{font-family:'Fraunces',serif;font-size:21px;color:var(--chrome-m);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .ta-time{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:68px;color:var(--chrome-t);letter-spacing:-3px;line-height:1;}
+        .ta-time{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:68px;color:var(--chrome-t);letter-spacing:-3px;line-height:1;}
         .ta-bar{height:9px;background:rgba(245,239,227,.16);border-radius:5px;margin-top:14px;overflow:hidden;}
         .ta-fill{height:100%;background:var(--crust);transition:width 1s linear;}
-        .ta-cancel{margin-top:16px;width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:1.5px solid rgba(245,239,227,.3);background:transparent;color:var(--chrome-t);border-radius:10px;padding:13px;}
+        .ta-cancel{margin-top:16px;width:100%;font-family:'DM Sans';font-weight:700;font-size:14px;cursor:pointer;border:1.5px solid rgba(245,239,227,.3);background:transparent;color:var(--chrome-t);border-radius:10px;padding:13px;}
         .ta-cancel:hover{background:rgba(245,239,227,.1);border-color:var(--chrome-t);}
-        .bl-timer-durnote{font-size:14px;color:var(--ink2);margin-bottom:10px;}
+        .bl-timer-durnote{font-size:13px;color:var(--ink2);margin-bottom:10px;}
         .bl-timer-durs{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-bottom:12px;align-items:end;}
         .dur-cell{display:flex;flex-direction:column;gap:4px;}
-        .dur-cell span{font-size:14px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink2);font-weight:700;}
-        .dur-cell input{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:9px 11px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);width:100%;}
+        .dur-cell span{font-size:10px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink2);font-weight:700;}
+        .dur-cell input{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:15px;padding:9px 11px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);width:100%;}
         .dur-custom{gap:6px;}
-        .dur-label{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);width:100%;}
+        .dur-label{font-family:'DM Sans';font-weight:600;font-size:13px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);width:100%;}
         .dur-cw{display:flex;gap:6px;align-items:stretch;}
         .dur-cw input{flex:1;min-width:0;}
         .dur-x{flex:none;width:40px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink2);font-size:18px;cursor:pointer;line-height:1;}
         .dur-x:hover{border-color:var(--alert);color:var(--alert);}
-        .bl-addphase{margin:0 0 18px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer;border:1.5px dashed var(--line);border-radius:8px;background:transparent;color:var(--crust2);padding:11px 16px;}
+        .bl-addphase{margin:0 0 18px;font-family:'DM Sans';font-weight:600;font-size:13px;cursor:pointer;border:1.5px dashed var(--line);border-radius:8px;background:transparent;color:var(--crust2);padding:11px 16px;}
         .bl-addphase:hover{border-color:var(--crust);background:var(--cream);}
         .bl-timer-grid{display:flex;flex-direction:column;gap:11px;}
         .tg-row{display:flex;align-items:center;gap:13px;flex-wrap:wrap;}
         .tg-bn{display:flex;align-items:baseline;gap:7px;min-width:118px;}
-        .tg-bn .tg-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px;color:var(--ink);}
-        .tg-bn .tg-nm{font-size:14px;color:var(--ink2);}
+        .tg-bn .tg-b{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:16px;color:var(--ink);}
+        .tg-bn .tg-nm{font-size:13px;color:var(--ink2);}
         .tg-cells{display:flex;gap:6px;flex-wrap:wrap;flex:1;}
-        .tg-cell{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;border:1.5px solid var(--line);border-radius:8px;background:var(--cream);color:var(--ink);padding:8px 9px;min-width:62px;font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .tg-cell .tg-ph{font-size:14px;font-weight:600;}
-        .tg-cell .tg-d{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .tg-cell.running{border-color:var(--crust);background:var(--white);}
+        .tg-cell{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;border:1.5px solid var(--line);border-radius:8px;background:var(--cream);color:var(--ink);padding:8px 9px;min-width:62px;font-family:'DM Sans';}
+        .tg-cell .tg-ph{font-size:12px;font-weight:600;}
+        .tg-cell .tg-d{font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-size:11px;color:var(--ink2);}
+        .tg-cell.running{border-color:var(--crust);background:#fff;}
         .tg-cell.running .tg-d{color:var(--crust2);font-weight:700;}
         .tg-cell.ringing{border-color:var(--alert);background:var(--alert-bg);}
         .tg-cell:disabled{opacity:.4;cursor:default;}
@@ -3926,396 +3618,43 @@ export default function App() {
           .bl-daydate{ min-height:46px; font-size:14px; }
           .bl-unittoggle-hd{ height:46px; } .bl-unittoggle-hd button{ font-size:14px; padding:0 16px; }
           .bl-unittoggle button{ min-height:44px; font-size:14px; padding:0 16px; }
-          .bl-ing-kindtoggle button{ min-height:44px; font-size:14px; padding:11px 16px; }
+          .bl-ing-kindtoggle button{ min-height:44px; font-size:13px; padding:11px 16px; }
           .bl-home-tabs button{ min-height:46px; padding:11px 20px; font-size:15px; }
           .bl-addrec{ min-height:50px; padding:14px; font-size:15px; }
           .bl-ing-row .ir-kind{ min-height:36px; padding:7px 12px; }
           .ing-x{ width:40px; height:40px; font-size:18px; }
-          .bl-rmcard{ padding:8px 11px; font-size:14px; }
-          .opt-chip{ min-height:44px; font-size:14px; }
+          .bl-rmcard{ padding:8px 11px; font-size:13px; }
+          .opt-chip{ min-height:44px; font-size:13px; }
           .tg-cell{ min-height:56px; min-width:72px; } .td-stop{ min-height:48px; } .td-next{ min-height:48px; } .ta-cancel{ min-height:52px; } .bl-addphase{ min-height:48px; } .dur-x{ min-height:46px; }
           .bl-panel{ padding:22px 24px; }
           .bl-panel h3{ font-size:22px; }
           .bl-rec-title, .bl-load .lo-nm, .bl-pool-row .pr-nm, .bl-session-hd .ss-no{ font-size:17px; }
-          .bl-field label, .bl-field2 label, .bl-orders label, .bl-mixday-field label{ font-size:14px; }
+          .bl-field label, .bl-field2 label, .bl-orders label, .bl-mixday-field label{ font-size:12.5px; }
           .bl-mixday-note, .bl-calnote, .bl-preheat, .bl-item .lb{ font-size:14.5px; }
-          .bl-bakesum .v{ font-size:22px; } .bl-bakesum .l{ font-size:14px; }
+          .bl-bakesum .v{ font-size:22px; } .bl-bakesum .l{ font-size:11px; }
           .bl-item .tm{ font-size:16px; }
         }
-
-        /* ---- phase 1: new shell (light header, destinations, slide panels) ---- */
-        .bl-head{background:var(--paper);border-bottom:1px solid var(--line);}
-        .bl-brandstrip{border-bottom:none;margin-bottom:4px;}
-        .bl-hap-logo-sm{color:var(--ink);}
-        .dc-band .dc-acts{align-items:center;gap:6px;}
-        .dc-band .dc-acts button.dc-status{width:auto;height:32px;padding:0 12px;font-size:12px;border-radius:16px;}
-        .dc-band .dc-acts button:not(.dc-status){width:36px;height:36px;font-size:16px;}
-        .bl-prodname-sm{color:var(--ink2);}
-        .bl-prodname-sm::before{background:var(--line);}
-        .bl-back{color:var(--ink);border:1.5px solid var(--ink2);border-radius:12px;width:48px;height:48px;}
-        .bl-back:hover{background:var(--paper2);color:var(--ink);}
-        .bl-dayname{color:var(--ink);} .bl-dayname::placeholder{color:var(--ink2);} .bl-dayname:hover{border-bottom-color:var(--line);}
-        .bl-daydate{background:var(--cream);color:var(--ink);border:1.5px solid var(--ink2);border-radius:12px;padding:10px 12px;font-size:14px;}
-        .bl-unittoggle-hd{border:1.5px solid var(--ink2);border-radius:12px;height:44px;}
-        .bl-unittoggle-hd button{font-size:14px;padding:0 14px;}
-        .bl-unittoggle-hd button.on{background:var(--chrome);color:var(--chrome-t);}
-        .bl-unittoggle-hd button.off{color:var(--ink2);}
-        .bl-tabs{background:var(--paper);box-shadow:0 1px 0 var(--line);padding:10px 18px;}
-        .bl-tab{background:transparent;border:1.5px solid var(--ink2);color:var(--ink2);height:44px;padding:0 18px;font-size:16px;}
-        .bl-tab:hover{background:var(--paper2);color:var(--ink);}
-        .bl-tab.on{background:var(--chrome);border-color:var(--chrome);color:var(--chrome-t);}
-        .bl-panel,.bl-type{border-color:var(--line);}
-        .bl-home{padding-top:20px;}
-        .bl-home-hd{display:block;border-bottom:none;margin-bottom:8px;padding-bottom:0;}
-        .bl-dest-hd{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:14px 0 14px;}
-        .bl-dest-hd .eb{margin:0;font-size:14px;font-weight:700;letter-spacing:.08em;color:var(--crust);}
-        .bl-dest-hd h1{margin:2px 0 0;font-family:'Fraunces',serif;font-weight:600;font-size:32px;line-height:36px;color:var(--ink);}
-        .bl-gear{width:48px;height:48px;border:1.5px solid var(--ink2);border-radius:12px;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;}
-        .bl-gear.on{background:var(--chrome);color:var(--chrome-t);border-color:var(--chrome);}
-        .bl-slidepanel{animation:blSlideR .24s cubic-bezier(.3,.7,.2,1);}
-        .bl-slidepanel.l{animation-name:blSlideL;}
-        @keyframes blSlideR{from{transform:translateX(36px);opacity:0;}to{transform:none;opacity:1;}}
-        @keyframes blSlideL{from{transform:translateX(-36px);opacity:0;}to{transform:none;opacity:1;}}
-        @media (prefers-reduced-motion:reduce){.bl-slidepanel{animation:none;}}
-        .bl-simple{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;display:flex;flex-direction:column;gap:10px;max-width:640px;}
-        .bl-simple h3{margin:0;font-family:'Fraunces',serif;font-size:20px;font-weight:600;}
-        .bl-simple p{margin:0;font-size:16px;line-height:24px;color:var(--ink2);}
-        .bl-simple .btn{height:56px;border-radius:12px;border:none;background:var(--chrome);color:var(--chrome-t);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-
-
-        /* ---- plan rebuild: run rows + recipe sheet ---- */
-        .bl-runsum{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 16px;}
-        .bl-runsum>div{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;}
-        .bl-runsum span{font-size:14px;color:var(--ink2);} .bl-runsum b{font-size:24px;font-variant-numeric:tabular-nums;}
-        .bl-eb-sec{margin:0 0 10px;font-size:14px;font-weight:700;letter-spacing:.08em;color:var(--crust);}
-        .bl-runrows{display:flex;flex-direction:column;gap:12px;}
-        .bl-runrow{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:12px;}
-        .bl-runrow .rr-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
-        .bl-runrow .rr-main b{display:block;font-size:18px;line-height:24px;} .bl-runrow .rr-main span{font-size:14px;color:var(--ink2);}
-        .bl-runrow .rr-tag{height:28px;padding:0 10px;border-radius:8px;background:var(--paper2);color:var(--ink2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;flex:none;}
-        .bl-runrow .rr-tag.on{background:var(--good-bg);color:#1E4D38;}
-        .bl-runrow .rr-ctl{display:flex;gap:12px;align-items:center;justify-content:space-between;}
-        .bl-runrow .rr-step{display:flex;align-items:center;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);overflow:hidden;}
-        .bl-runrow .rr-step button{width:52px;height:52px;border:none;background:transparent;font-size:24px;font-weight:700;color:var(--ink);cursor:pointer;}
-        .bl-runrow .rr-step input{width:64px;height:52px;border:none;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;text-align:center;font:700 20px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;background:var(--white);color:var(--ink);padding:0;}
-        .bl-runrow .rr-edit{height:52px;padding:0 18px;border-radius:12px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .bl-root .bl-addrec{height:52px;border:2px dashed var(--crust);border-radius:12px;background:transparent;color:var(--crust);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;margin:14px 0;width:100%;}
-        .bl-trows{display:flex;flex-direction:column;gap:10px;margin:14px 0;}
-        .bl-trow{display:flex;justify-content:space-between;align-items:center;min-height:64px;padding:8px 16px;background:var(--cream);border:1px solid var(--line);border-radius:12px;text-align:left;font-family:inherit;color:var(--ink);cursor:pointer;}
-        .bl-trow b{display:block;font-size:16px;} .bl-trow span{font-size:14px;color:var(--ink2);} .bl-trow i{font-style:normal;font-size:24px;color:var(--ink2);transition:transform .2s;} .bl-trow i.open{transform:rotate(90deg);}
-        .bl-sheet-ov{position:fixed;inset:0;z-index:210;background:rgba(31,26,21,.5);display:flex;align-items:flex-end;justify-content:center;}
-        .bl-sheet{background:var(--paper);width:100%;max-width:560px;max-height:92vh;border-radius:20px 20px 0 0;display:flex;flex-direction:column;box-shadow:0 -12px 40px -10px rgba(0,0,0,.4);animation:blSheetUp .22s ease;}
-        @keyframes blSheetUp{from{transform:translateY(40px);opacity:.6;}to{transform:none;opacity:1;}}
-        @media (prefers-reduced-motion:reduce){.bl-sheet{animation:none;}}
-        .bl-sheet-hd,.bl-sheet-ft{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;flex:none;}
-        .bl-sheet-hd{border-bottom:1px solid var(--line);} .bl-sheet-hd b{font:600 22px 'Fraunces',serif;}
-        .bl-sheet-ft{border-top:1px solid var(--line);padding-bottom:calc(12px + env(safe-area-inset-bottom));}
-        .bl-sheet-body{overflow-y:auto;padding:14px 16px;flex:1;-webkit-overflow-scrolling:touch;}
-        .bl-sheet-done{height:56px;padding:0 28px;border-radius:12px;border:none;background:var(--chrome);color:var(--chrome-t);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .bl-sheet-hd .bl-sheet-done{height:44px;padding:0 20px;font-size:16px;}
-        .bl-sheet-rm{height:56px;padding:0 4px;border:none;background:transparent;color:var(--alert);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .bl-sheet-rm:disabled{opacity:.35;cursor:not-allowed;}
-        .bl-sheet .bl-type{border:none;background:transparent;padding:0;}
-        .bl-adv{margin-top:16px;border-top:1px solid var(--line);padding-top:6px;} .bl-adv>summary{min-height:56px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;cursor:pointer;} .bl-adv>summary span{font-weight:500;font-size:14px;color:var(--ink2);}
-        @media (min-width:900px){
-          .bl-sheet-ov{align-items:stretch;justify-content:flex-end;}
-          .bl-sheet{max-width:440px;max-height:none;height:100%;border-radius:0;box-shadow:-12px 0 40px -10px rgba(0,0,0,.35);}
-        }
-
-        /* ---- prep screen ---- */
-        .bl-prep{display:flex;flex-direction:column;gap:14px;}
-        .pp-card{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;}
-        .pp-top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;} .pp-top b{display:block;font-size:20px;line-height:26px;} .pp-top span{font-size:14px;color:var(--ink2);}
-        .pp-top .pp-when{height:32px;padding:0 12px;border-radius:8px;background:var(--tag-bg);color:var(--tag-t);font-weight:700;display:inline-flex;align-items:center;flex:none;}
-        .pp-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;} .pp-cells>div{background:var(--white);border:1px solid var(--line);border-radius:12px;padding:10px 12px;} .pp-cells span{display:block;font-size:14px;color:var(--ink2);} .pp-cells b{font-size:24px;font-variant-numeric:tabular-nums;}
-        .pp-check{display:flex;align-items:center;gap:14px;min-height:48px;font-size:16px;font-weight:600;} .pp-check input[type=checkbox]{width:24px;height:24px;accent-color:var(--good);}
-        .pp-cols{display:flex;flex-direction:column;gap:14px;}
-        .pp-chips{display:flex;gap:8px;flex-wrap:wrap;} .pp-chips button{height:40px;padding:0 16px;border-radius:20px;border:1px solid var(--line-b);background:transparent;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;} .pp-chips button.on{background:var(--chrome);color:var(--chrome-t);border-color:var(--chrome);}
-        .pp-list{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:4px 16px 8px;}
-        .pp-gh{padding:12px 0 0;font-size:14px;font-weight:700;letter-spacing:.04em;color:var(--ink2);}
-        .pp-li{display:flex;align-items:center;gap:14px;min-height:72px;border-top:1px solid var(--line-s);} .pp-gh+.pp-li{border-top:none;}
-        .pp-st{width:44px;height:44px;border-radius:22px;border:1.5px solid var(--ink2);background:var(--white);flex:none;display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--cream);padding:0;} .pp-st.have{background:var(--good);border-color:var(--good);} .pp-st.buy{background:var(--crust);border-color:var(--crust);}
-        .pp-nm{flex:1;font-size:18px;font-weight:600;} .pp-nm em{font-style:normal;font-size:14px;color:var(--ink2);font-weight:500;}
-        .pp-qt{text-align:right;display:flex;flex-direction:column;} .pp-qt b{font-size:20px;font-variant-numeric:tabular-nums;} .pp-sl{font-style:normal;font-size:14px;font-weight:700;} .pp-sl.have{color:#1E4D38;} .pp-sl.buy{color:var(--crust);} .pp-sl.check{color:var(--ink2);}
-        .pp-dark{background:var(--chrome);color:var(--chrome-t);border-radius:14px;padding:16px 20px;display:flex;flex-direction:column;} .pp-dark span{font-size:14px;color:#DCCFB9;font-weight:600;} .pp-dark b{font-size:36px;line-height:42px;font-variant-numeric:tabular-nums;} .pp-dark em{font-style:normal;font-size:14px;color:#DCCFB9;}
-        .pp-side{display:flex;flex-direction:column;gap:12px;}
-        .pp-link{min-height:56px;border-radius:12px;background:var(--paper2);border:none;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;gap:10px;} .pp-link b{color:var(--crust);}
-        .pp-pick{min-height:64px;text-align:left;border-radius:12px;border:1px solid var(--line);background:var(--cream);padding:8px 16px;font-family:inherit;color:var(--ink);cursor:pointer;} .pp-pick.on{border:2px solid var(--crust);padding:7px 15px;} .pp-pick b{display:block;font-size:16px;} .pp-pick i{font-style:normal;font-size:14px;color:var(--ink2);}
-        .pp-cont{display:flex;justify-content:flex-end;padding:6px 0 0;} .pp-cont .bl-sheet-done{width:100%;}
-        @media (min-width:900px){ .pp-cols{flex-direction:row;align-items:flex-start;gap:28px;} .pp-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px;} .pp-side{width:360px;flex:none;} .pp-cont .bl-sheet-done{width:auto;padding:0 36px;} }
-
-        /* ---- run stepper + today ---- */
-        .bl-root .bl-tabs.bl-stepper{position:sticky;top:0;z-index:90;background:var(--paper);box-shadow:0 1px 0 var(--line);margin:0 -22px 18px;padding:10px 22px;gap:8px;}
-        .bl-root .bl-stepper .bl-tab{flex:none;height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line-b);background:transparent;color:var(--ink2);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;display:inline-flex;align-items:center;gap:8px;white-space:nowrap;box-shadow:none;}
-        .bl-root .bl-stepper .bl-tab .tlabel{display:inline;}
-        .bl-root .bl-stepper .bl-tab .num{font-size:14px;opacity:.8;} .bl-root .bl-stepper .bl-tab.on{background:var(--chrome);color:var(--chrome-t);border-color:var(--chrome);}
-        .td-cols{display:flex;flex-direction:column;gap:18px;} .td-run{display:flex;flex-direction:column;gap:12px;}
-        .td-card{background:var(--chrome);color:var(--chrome-t);border-radius:16px;padding:20px 22px;display:flex;flex-direction:column;gap:10px;} .td-card p{margin:0;font-size:16px;color:#DCCFB9;}
-        .td-top{display:flex;justify-content:space-between;align-items:center;gap:10px;} .td-top b{font-size:24px;} .td-tag{background:var(--tag-bg);color:var(--tag-t);font-weight:700;font-size:14px;padding:5px 12px;border-radius:8px;}
-        .td-open{height:56px;border-radius:12px;border:none;background:var(--chrome-t);color:#1F1A15;font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;margin-top:6px;}
-        .fs-wrap{display:flex;flex-direction:column;gap:14px;flex:1;min-width:0;}
-        .fs-card{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px;}
-        .fs-hd{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;} .fs-hd b{font-size:20px;} .fs-hd span{font-size:14px;color:var(--ink2);}
-        .fs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;}
-        .fs-tile{border:1px solid var(--line);border-radius:12px;background:var(--white);padding:8px 12px;display:flex;flex-direction:column;gap:2px;min-height:112px;} .fs-tile.empty{border:1.5px dashed var(--ink2);} .fs-tile.bad{border-color:var(--alert);background:var(--tint);}
-        .fs-lbl{border:none;background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);padding:0;min-height:28px;width:100%;}
-        .fs-val{display:flex;align-items:baseline;gap:4px;} .fs-val input{width:100%;min-width:0;border:none;background:transparent;font:700 24px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0;min-height:36px;color:var(--ink);} .fs-val span{font-size:14px;color:var(--ink2);}
-        .fs-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;} .fs-meta em{font-style:normal;font-size:14px;color:var(--ink2);}
-        .fs-tag{font-weight:700;font-size:14px;padding:2px 8px;border-radius:6px;} .fs-tag.ok{background:var(--good-bg);color:#1E4D38;} .fs-tag.bad{background:var(--alert-bg);color:#7C1D15;} .fs-tag.none{background:#F6EFE0;color:var(--ink2);}
-        .fs-x{margin-left:auto;width:32px;height:32px;border:none;background:transparent;font-size:22px;color:var(--ink2);cursor:pointer;}
-        @media (min-width:900px){ .bl-root .bl-tabs.bl-stepper{margin:0 -22px 22px;} .td-cols{flex-direction:row;align-items:flex-start;gap:28px;} .td-run{width:400px;flex:none;} }
-
-        .bl-home-hd{border-bottom:none;padding-bottom:0;margin-bottom:8px;}
-        .bl-runhd{display:flex;align-items:center;gap:12px;padding:14px 0 10px;flex-wrap:wrap;}
-        .bl-runhd .bl-back{width:48px;height:48px;border-radius:12px;border:1.5px solid var(--ink2);background:transparent;color:var(--ink);flex:none;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;}
-        .bl-runhd .rh-main{flex:1;min-width:180px;} .bl-runhd .rh-main .eb{margin:0;font-size:14px;font-weight:700;letter-spacing:.08em;color:var(--crust);}
-        .bl-runhd .bl-dayname{width:100%;border:none;background:transparent;padding:0;font:600 30px/36px 'Fraunces',serif;color:var(--ink);min-height:0;}
-        .bl-runhd .rh-date{display:flex;flex-direction:column;font-size:14px;font-weight:600;gap:2px;} .bl-runhd .rh-date input{min-height:44px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);padding:0 12px;font:500 16px 'Hanken Grotesk',system-ui,sans-serif;}
-        .bl-runhd .bl-build-id{flex-basis:100%;font-size:14px;color:var(--sand);}
-        .bl-plan2{display:flex;flex-direction:column;}
-
-        .pf2{display:flex;flex-direction:column;gap:18px;} .pf2-col{display:flex;flex-direction:column;gap:12px;min-width:0;}
-        .pf2-note{margin:-4px 0 0;font-size:14px;line-height:20px;color:var(--ink2);}
-        .pf2-card{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:4px 16px;display:flex;flex-direction:column;} .pf2-card.pf2-pad{padding:14px 16px;gap:10px;}
-        .pf2-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:72px;border-top:1px solid var(--line-s);cursor:pointer;} .pf2-row:first-child{border-top:none;} .pf2-row.dis{opacity:.55;cursor:not-allowed;}
-        .pf2-txt b{display:block;font-size:16px;line-height:22px;} .pf2-txt small{display:block;font-size:14px;line-height:20px;color:var(--ink2);}
-        .pf2-sw{appearance:none;-webkit-appearance:none;width:56px;height:32px;border-radius:16px;background:#9C9084;position:relative;flex:none;margin:0;cursor:inherit;transition:background .15s;}
-        .pf2-sw::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:var(--cream);transition:left .15s;} .pf2-sw:checked{background:var(--good);} .pf2-sw:checked::after{left:28px;}
-        .pf2-sw:focus-visible{outline:3px solid var(--crust);outline-offset:2px;}
-        .pf2-seg{width:200px;} .pf2-link{min-height:64px;border:1px solid var(--line);border-radius:12px;background:var(--white);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer;} .pf2-link b{display:block;font-size:16px;} .pf2-link small{font-size:14px;color:var(--ink2);} .pf2-link i{font-style:normal;font-size:24px;color:var(--ink2);}
-        @media (min-width:900px){ .pf2{flex-direction:row;align-items:flex-start;gap:28px;} .pf2-col:first-child{width:620px;flex:none;} .pf2-side{width:380px;flex:none;} }
-
-        .bl-levain2{display:flex;flex-direction:column;gap:14px;} .lv-cols{display:flex;flex-direction:column;gap:18px;} .lv-left,.lv-right{display:flex;flex-direction:column;gap:12px;min-width:0;}
-        .lv-hint{margin:0;font-size:14px;line-height:20px;color:var(--ink2);}
-        .lv-mix{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;}
-        .lv-top{display:flex;align-items:center;gap:8px;} .lv-top b{font-size:18px;line-height:24px;} .lv-tag{height:24px;padding:0 8px;border-radius:6px;background:var(--paper2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;}
-        .lv-sub{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--ink2);} .lv-sub b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums;}
-        .lv-sel{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;} .lv-sel select{height:52px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);padding:0 14px;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);}
-        .lv-group{border:2px solid var(--crust);border-radius:18px;padding:8px;display:flex;flex-direction:column;gap:8px;background:#F3E7D4;} .lv-gh{display:flex;justify-content:space-between;padding:4px 8px 0;font-size:14px;font-weight:700;color:#6B3A15;}
-        .lv-build{background:var(--chrome);color:var(--chrome-t);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:4px;} .lv-build p{margin:0;} .lv-bt{font-size:14px;font-weight:600;color:#DCCFB9;} .lv-big{font-size:40px;line-height:44px;font-weight:700;font-variant-numeric:tabular-nums;} .lv-bs{font-size:14px;color:#DCCFB9;}
-        .lv-buf{margin-top:10px;min-height:56px;border-radius:10px;background:var(--chrome2);display:flex;align-items:center;gap:12px;padding:0 14px;font-size:16px;font-weight:600;} .lv-buf input[type=checkbox]{width:24px;height:24px;accent-color:var(--good);} .lv-buf .lbuffer-pct{margin-left:auto;display:inline-flex;align-items:center;gap:4px;color:var(--ink);} .lv-buf .lbuffer-pct input{width:64px;min-height:40px;border-radius:8px;border:none;text-align:center;font:700 18px 'Hanken Grotesk',system-ui,sans-serif;}
-        .lv-rows{margin-top:10px;background:var(--cream);color:var(--ink);border-radius:10px;padding:4px 14px 6px;} .lv-r{display:flex;justify-content:space-between;align-items:center;min-height:40px;border-top:1px solid var(--line-s);} .lv-r:first-child{border-top:none;} .lv-r b,.lv-r span:last-child{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;} .lv-r span:first-child{font-weight:500;} .lv-warn{margin-top:8px;font-size:14px;color:#FFD9A8;}
-        @media (min-width:900px){ .lv-cols{flex-direction:row;align-items:flex-start;gap:28px;} .lv-left{flex:1;} .lv-right{width:440px;flex:none;} }
-
-        .shop2{display:flex;flex-direction:column;gap:12px;} .shop-seg{max-width:360px;margin:0 0 6px;} .shop-main{display:flex;flex-direction:column;gap:14px;max-width:720px;}
-        .shop-sub{display:block;font-style:normal;font-size:14px;font-weight:500;color:var(--ink2);}
-        .mx-prog{background:var(--cream);border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px;position:relative;}
-        .mx-prog-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;} .mx-prog-top b{font-size:18px;font-weight:700;color:var(--ink);} .mx-prog-top span{font-size:14px;color:var(--ink2);}
-        .mx-bar{height:10px;border-radius:99px;background:var(--paper2);margin-top:10px;overflow:hidden;} .mx-bar i{display:block;height:100%;background:var(--good);border-radius:99px;transition:width .2s;}
-        .mx-reset{margin-top:10px;border:none;background:none;color:var(--crust);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;padding:6px 0;min-height:36px;}
-        .mx-chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;}
-        .mx-chip{display:inline-flex;align-items:center;gap:6px;min-height:48px;padding:0 12px;border-radius:99px;border:1.5px solid var(--ink);background:var(--cream);color:var(--ink);font:600 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .mx-chip.set{background:var(--paper2);border-color:var(--paper2);} .mx-chip.x{width:48px;padding:0;justify-content:center;font-size:20px;} .mx-chip.awake.on{background:var(--good-bg);border-color:var(--good);color:var(--good);}
-        .mx-lab{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:6px 0 10px;}
-        .mx-body{display:flex;flex-direction:column;gap:6px;padding-bottom:96px;} .mx-col-l{display:flex;flex-direction:column;gap:10px;}
-        @media (max-width:899px){.mx-body>.mx-col-r{order:1;} .mx-body>.mx-col-l{order:2;margin-top:8px;}}
-        .bl-basedough{margin-top:16px;} .bl-basedough>summary{cursor:pointer;list-style:none;min-height:48px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;} .bl-basedough>summary::-webkit-details-marker{display:none;}
-        .mx-card.bl-build{border:2px solid var(--crust);border-radius:20px;background:var(--cream);padding:18px 16px;box-shadow:none;overflow:visible;}
-        .mx-hd h2{font:600 26px 'Fraunces',serif;margin:0;color:var(--ink);} .mx-sub{display:block;font-size:14px;color:var(--ink2);margin-top:4px;}
-        .mx-cells{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;} .mx-cells div{background:var(--paper2);border-radius:12px;padding:8px 10px;} .mx-cells small{display:block;font-size:14px;color:var(--ink2);} .mx-cells b{font:700 20px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;}
-        .mx-card .bl-scald-call{background:#F6E4C3;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.4;color:var(--ink);margin-bottom:10px;}
-        .mx-card .ing{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px;}
-        .mx-card .ing .nm{flex:1;font-weight:700;font-size:17px;color:var(--ink);} .mx-card .ing .g{text-align:right;font:700 22px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;} .mx-card .ing .g em{display:block;font:500 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);font-style:normal;}
-        .mx-card .ing.on .nm,.mx-card .ing.on .g{opacity:.55;}
-        .mx-tick{flex:none;width:44px;height:44px;border-radius:50%;border:1.5px solid var(--ink2);background:var(--cream);color:#fff;font-size:20px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;} .mx-tick.on,.ing.on .mx-tick{background:var(--good);border-color:var(--good);}
-        .mx-card .mx-tots .ing.tot{background:none;border:none;} .mx-card .mx-tots .ing.tot .nm,.mx-card .mx-tots .ing.tot .g{color:var(--ink);}
-        .mx-tots{background:var(--paper2);border-radius:12px;padding:8px 14px;margin:12px 0;} .mx-card .mx-tots .ing{min-height:32px;border:none;padding:2px 0;} .mx-card .mx-tots .ing .nm{font-size:16px;font-weight:600;} .mx-card .mx-tots .ing .g{font-size:16px;}
-        .mx-card .bl-helpbtn{width:100%;min-height:52px;border:1.5px solid var(--ink);border-radius:14px;background:var(--cream);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
-        .mx-built{display:flex;align-items:center;gap:14px;background:var(--paper2);border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;min-height:64px;} .mx-built .mx-bn{flex:1;display:flex;flex-direction:column;} .mx-built b{font-size:17px;} .mx-built small{font-size:14px;color:var(--ink2);} .mx-undo{border:none;background:none;color:var(--crust);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;min-height:48px;padding:0 6px;}
-        .mx-row{display:flex;align-items:center;justify-content:space-between;text-align:left;min-height:64px;padding:10px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);color:var(--ink);cursor:pointer;font-family:'Hanken Grotesk',system-ui,sans-serif;} .mx-row b{display:block;font-size:16px;} .mx-row small{font-size:14px;color:var(--ink2);} .mx-row i{font-style:normal;font-size:22px;color:var(--ink2);}
-        .mx-others{display:flex;flex-wrap:wrap;gap:8px;align-items:center;} .mx-others .mx-lab{margin:0 4px 0 0;} .mx-other{min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);background:var(--cream);font:600 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
-        .mx-donebar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
-        .mx-donebar .bl-donebtn{width:100%;height:56px;border:none;border-radius:16px;background:var(--good);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        @media (min-width:900px){
-          .mx-body{display:grid;grid-template-columns:minmax(300px,380px) 1fr;column-gap:28px;align-items:start;padding-bottom:40px;grid-auto-rows:min-content;} .mx-body>.mx-prog,.mx-body>.mx-chips,.mx-body>.bl-awake-note,.mx-body>.mx-col-l{grid-column:1;} .mx-body>.mx-col-r{grid-column:2;grid-row:1 / span 5;}
-          .mx-donebar{position:static;background:none;padding:14px 0 0;} .mx-donebar .bl-donebtn{width:auto;padding:0 28px;}
-        }
-        .rc-wrap{display:block;} .rc-wrap .rc-pane{display:none;} .rc-wrap.rc-editing .rc-list{display:none;} .rc-wrap.rc-editing .rc-pane{display:block;} .rc-wrap .rc-empty{display:none;}
-        .rc-search{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border:1.5px solid var(--ink);border-radius:14px;background:var(--white);color:var(--ink2);margin-bottom:12px;} .rc-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);height:48px;}
-        .rc-wrap .rc-rows{display:flex;flex-direction:column;gap:10px;}
-        .rc-wrap .bl-recipe-card{display:flex;align-items:center;gap:10px;min-height:68px;padding:12px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);box-shadow:none;overflow:visible;}
-        .rc-wrap .bl-recipe-card:hover{box-shadow:none;border-color:var(--crust);} .rc-wrap .bl-recipe-card.sel,.rc-wrap .bl-recipe-card.inrun{border:2px solid var(--crust);padding:11px 15px;}
-        .rc-wrap .bl-recipe-card .brc-body{flex:1;min-width:0;padding:0;background:none;} .rc-wrap .brc-name{font:700 18px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);display:flex;align-items:center;gap:8px;flex-wrap:wrap;} .rc-wrap .brc-meta{font-size:14px;color:var(--ink2);margin-top:2px;}
-        .rc-tag{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;background:var(--paper2);color:var(--ink);border-radius:8px;padding:3px 10px;} .rc-tag.rmx{background:#E6DDF3;}
-        .rc-chev{font-style:normal;font-size:24px;color:var(--ink);flex:none;}
-        .rc-listbar{display:flex;gap:10px;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
-        .rc-new{flex:1;height:56px;border:none;border-radius:16px;background:var(--ink);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-ai{height:56px;padding:0 24px;border:1.5px solid var(--ink);border-radius:16px;background:var(--cream);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .rc-link{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:14px;min-height:64px;padding:10px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);text-align:left;cursor:pointer;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);} .rc-link b{display:block;font-size:16px;} .rc-link small{font-size:14px;color:var(--ink2);} .rc-link i{font-style:normal;font-size:22px;}
-        .rc-wrap .rc-list{padding-bottom:96px;}
-        .rc-hd{display:flex;align-items:center;gap:12px;margin-bottom:12px;} .rc-hd-t .eb{margin:0;font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.1em;color:var(--crust);} .rc-hd-t h2{margin:0;font:600 24px 'Fraunces',serif;color:var(--ink);}
-        .rc-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;background:var(--ink);color:var(--on-ink);border-radius:16px;padding:14px 16px;margin-bottom:14px;position:sticky;top:0;z-index:5;} .rc-stats small{display:block;font-size:14px;opacity:.8;} .rc-stats b{font:700 22px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;}
-        .rc-cols{display:flex;flex-direction:column;gap:14px;} .rc-col{display:flex;flex-direction:column;gap:14px;min-width:0;}
-        .rc-card{background:var(--cream);border:1.5px solid var(--line);border-radius:20px;padding:18px 16px;display:block;} .rc-card h3{margin:0 0 12px;font:700 20px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);} .rc-hint{margin:-6px 0 12px;font-size:14px;color:var(--ink2);}
-        .rc-card .bl-field{margin-bottom:12px;} .rc-card .bl-field label,.rc-card .bl-field2 label{display:block;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:6px;}
-        .rc-card .bl-field input,.rc-card .bl-field2 input,.rc-card .bl-field2 select,.rc-card .ing-name,.rc-card .liq-cell input,.rc-card .ing-pct input,.rc-card select{height:52px;box-sizing:border-box;font:500 17px 'Hanken Grotesk',system-ui,sans-serif;padding:0 14px;border:1.5px solid var(--ink2);border-radius:14px;background:var(--white);color:var(--ink);width:100%;}
-        .rc-card .bl-re-name-input{height:52px;font:600 18px 'Fraunces',serif;border:1.5px solid var(--ink2);border-radius:14px;padding:0 14px;}
-        .rc-card .bl-re-row{display:flex;gap:12px;flex-wrap:nowrap;margin-bottom:10px;} .rc-card .bl-re-row .bl-field2{flex:1;min-width:0;width:auto;}
-        .rc-card .ing-row{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;align-items:center;} .rc-card .ing-row .bl-ingwrap{flex:1 1 40%;min-width:0;} .rc-card .ing-row .when-end{flex:1 1 100%;width:100%;gap:10px;} .rc-card .ing-row .liq-cell{flex:0 0 96px;} .rc-card .ing-pct{flex:0 0 100px;}
-        .rc-card .ing-pct{width:auto;} .rc-card .ing-pct input{padding:0 26px 0 14px;text-align:left;} .rc-card .ing-pct em{right:12px;font-size:16px;} .rc-card .ing-pct.main{height:52px;border-radius:14px;} 
-        .rc-card .ing-x{width:48px;height:52px;border-radius:14px;font-size:20px;} .rc-card .ing-row>.ing-x{align-self:center;}
-        .rc-card .liq-row{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;padding:12px;margin-bottom:12px;border:1.5px solid var(--line);border-radius:16px;background:var(--paper);} .rc-card .liq-row .bl-ingwrap{flex:1 1 100%;} .rc-card .liq-cell{flex:1 1 40%;} .rc-card .liq-cell input{width:100%;} .rc-card .liq-row .when-end{flex:1 1 100%;display:flex;gap:10px;}
-        .rc-card #x, .rc-card .when-end select{flex:1;}
-        .rc-card .bl-add{width:100%;height:52px;border-radius:14px;font-size:16px;margin-top:2px;}
-        .rc-card .bl-subhead{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:16px 0 8px;}
-        .rc-card .bl-notes-ta{min-height:112px;font-size:16px;border:1.5px solid var(--ink2);border-radius:14px;padding:12px 14px;}
-        .rc-chip{display:inline-flex;align-items:center;margin-top:12px;padding:6px 12px;border-radius:10px;font:700 14px 'Hanken Grotesk',system-ui,sans-serif;} .rc-chip.ok{background:var(--good-bg);color:var(--good);}
-        .rc-more>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:48px;} .rc-more>summary::-webkit-details-marker{display:none;} .rc-more>summary h3{margin:0;} .rc-more>summary span{font-size:14px;color:var(--ink2);} .rc-more[open]>summary{margin-bottom:12px;}
-        .rc-hist{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:64px;padding:10px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);} .rc-hist b{display:block;font-size:16px;} .rc-hist small{font-size:14px;color:var(--ink2);} .rc-hist .brc-revert{min-height:44px;padding:0 14px;border:1.5px solid var(--ink);border-radius:12px;background:var(--cream);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
-        .rc-askai{margin-top:14px;}
-        .rc-bar{display:flex;gap:10px;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
-        .rc-save{flex:1;height:56px;border:none;border-radius:16px;background:var(--ink);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add{height:56px;padding:0 22px;border:1.5px solid var(--ink);border-radius:16px;background:var(--cream);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add:disabled{opacity:.45;cursor:default;}
-        .rc-del{height:56px;padding:0 14px;border:none;background:none;color:var(--alert);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .rc-editor{padding-bottom:110px;}
-        @media (min-width:900px){
-          .rc-wrap{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:28px;align-items:start;} .rc-wrap .rc-list,.rc-wrap.rc-editing .rc-list{display:block;position:sticky;top:12px;padding-bottom:0;} .rc-wrap .rc-pane,.rc-wrap.rc-editing .rc-pane{display:block;} .rc-wrap .rc-empty{display:block;padding:48px 24px;text-align:center;color:var(--ink2);border:1.5px dashed var(--line);border-radius:20px;}
-          .rc-listbar{position:static;padding:14px 0 0;background:none;} .rc-bar{position:sticky;bottom:0;left:auto;right:auto;padding:14px 0 6px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));justify-content:flex-start;} .rc-save{flex:none;padding:0 28px;} .rc-editor{padding-bottom:20px;}
-          .rc-hd .bl-back{display:none;} .rc-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;}
-        }
-        @media (max-width:899px){.bl-home.rc-ed .bl-home-hd{display:none;}}
-        .rr-main .nm-wrap{display:flex;} .rr-main>span{display:block;}
-        .rh-name .bl-dayname{order:0 !important;} .rh-name .nm-pencil{order:1;}
-        .nm-wrap{display:inline-flex;align-items:center;gap:2px;max-width:100%;min-width:0;vertical-align:middle;} .nm-wrap>*:first-child:not(.nm-input){min-width:0;}
-        .nm-pencil{flex:none;width:36px;height:36px;margin:-4px 0;border:none;border-radius:10px;background:transparent;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;} .nm-pencil:hover{color:var(--crust);background:var(--paper2);} .nm-pencil:focus-visible{outline:2px solid var(--crust);outline-offset:1px;}
-        .nm-input{width:100%;min-width:140px;height:44px;box-sizing:border-box;padding:0 12px;border:1.5px solid var(--ink);border-radius:12px;background:var(--white);color:var(--ink);font:600 18px 'Hanken Grotesk',system-ui,sans-serif;}
-        .nm-wrap.editing{display:flex;flex:1;}
-        .rh-name{display:flex;align-items:center;gap:4px;} .rh-name .bl-dayname{flex:1;min-width:0;width:auto !important;} .rh-name .nm-pencil{width:44px;height:44px;margin:0;}
-        .mx-hd .nm-wrap h2,.rc-hd-t .nm-wrap h2{margin:0;} .rc-hd-t .nm-wrap,.mx-hd .nm-wrap{display:flex;} .rc-hd-t{min-width:0;flex:1;}
-        .brc-name .nm-wrap{flex:0 1 auto;} .td-top .nm-wrap b{font-size:inherit;} .dc-name .nm-wrap{font:inherit;}
-        .bl-root .rn-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr));gap:16px;}
-        .bl-root .rn-card{display:flex;flex-direction:column;gap:6px;padding:18px 20px;border:1.5px solid var(--line);border-radius:20px;background:var(--cream);box-shadow:none;cursor:pointer;min-width:0;}
-        .bl-root .rn-card:hover{border-color:var(--crust);transform:none;box-shadow:none;}
-        .rn-top{display:flex;align-items:center;justify-content:space-between;gap:12px;}
-        .rn-card .dc-date{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);white-space:nowrap;}
-        .rn-card .dc-name{font:600 26px/1.15 'Fraunces',serif;color:var(--ink);margin-top:2px;} .rn-card .dc-name .nm-wrap{max-width:100%;}
-        .rn-card .dc-sum{font:700 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);margin-top:2px;} .rn-card .dc-recipes{font-size:15px;line-height:1.4;color:var(--ink2);} .rn-card .dc-bake{font-size:14px;color:var(--ink2);}
-        .bl-root .rn-status{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border-radius:99px;border:1.5px solid var(--ink2);background:transparent;color:var(--ink);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;white-space:nowrap;}
-        .rn-status i{width:10px;height:10px;border-radius:50%;background:var(--good);} .bl-root .rn-status.done{background:var(--paper2);border-color:var(--line);color:var(--ink2);} .rn-status.done i{background:var(--ink2);}
-        .rn-foot{display:flex;gap:8px;margin-top:12px;align-items:center;}
-        .rn-open{flex:1;height:52px;border:1.5px solid var(--ink);border-radius:14px;background:var(--cream);color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rn-open:hover{background:var(--ink);color:var(--on-ink);}
-        .rn-ic{flex:none;width:52px;height:52px;border:1.5px solid var(--line);border-radius:14px;background:var(--cream);color:var(--ink2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;} .rn-ic:hover{border-color:var(--ink2);color:var(--ink);} .rn-ic.del:hover{color:var(--alert);border-color:var(--alert);}
-        .bl-root .rn-card.done{opacity:.7;}
-        .bl-dnav .dn-collapse{display:none;}
-        @media (min-width:900px){
-          .bl-dnav{transition:width .18s ease;} .bl-root{transition:padding-left .18s ease;}
-          .bl-dnav .dn,.bl-dnav .dn-pref{position:relative;} .bl-dnav .dn-collapse{display:flex;}
-          .bl-root.nav-c{padding-left:102px;} .bl-root.nav-c .bl-dnav{width:80px;padding:24px 12px;align-items:center;}
-          .bl-root.nav-c .bl-dnav .dn-l,.bl-root.nav-c .bl-dnav .dn-rest{display:none;} .bl-root.nav-c .bl-dnav .dn-brand{margin:0 0 18px;text-align:center;}
-          .bl-root.nav-c .bl-dnav .dn,.bl-root.nav-c .bl-dnav .dn-pref{width:56px;padding:0;justify-content:center;}
-          .bl-root.nav-c .bl-dnav [data-tip]:hover::after,.bl-root.nav-c .bl-dnav [data-tip]:focus-visible::after{content:attr(data-tip);position:absolute;left:calc(100% + 12px);top:50%;transform:translateY(-50%);background:var(--ink);color:var(--on-ink);padding:8px 12px;border-radius:10px;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;white-space:nowrap;z-index:300;pointer-events:none;box-shadow:0 4px 14px rgba(31,26,21,.25);}
-          .bl-root.nav-c .bl-dnav [data-tip]:hover::before,.bl-root.nav-c .bl-dnav [data-tip]:focus-visible::before{content:"";position:absolute;left:calc(100% + 6px);top:50%;transform:translateY(-50%);border:6px solid transparent;border-right-color:var(--ink);border-left-width:0;z-index:300;pointer-events:none;}
-        }
-        .shop-add{display:flex;gap:10px;align-items:stretch;} .shop-add input{flex:1;min-width:0;height:56px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);padding:0 14px;font:500 16px 'Hanken Grotesk',system-ui,sans-serif;}
-        /* ---- phase 1b: the new look on every existing screen ---- */
-        .bl-root{font-size:16px;}
-        .bl-root .bl-panel,.bl-root .bl-type,.bl-root .bl-st-panel,.bl-root .bl-daycard,.bl-root .bl-build,.bl-root .bl-levcard{border:1px solid var(--line);border-radius:14px;box-shadow:none;background:var(--cream);}
-        .bl-root .bl-panel,.bl-root .bl-st-panel{padding:16px;}
-        .bl-root .bl-daycard:hover{transform:none;box-shadow:none;border-color:var(--ink2);}
-        .bl-root .bl-card-hd,.bl-root .dc-band,.bl-root .brc-band,.bl-root .bl-build .bh,.bl-root .bl-levcard .lh{background:transparent;border-bottom:1px solid var(--line);}
-        .bl-root .bl-card-hd{margin:-14px -14px 12px;padding:12px 14px;}
-        .bl-root .bl-card-hd .cardno,.bl-root .dc-band .dc-date,.bl-root .bl-build .bh .bt,.bl-root .bl-levcard .lh .sv{color:var(--crust);letter-spacing:.08em;}
-        .bl-root .dc-band .dc-name,.bl-root .brc-band .brc-name,.bl-root .bl-build .bh .bn,.bl-root .bl-levcard .lh .nm{color:var(--ink);}
-        .bl-root .dc-band .dc-acts button{color:var(--ink2);} .bl-root .dc-band .dc-acts button:hover{background:var(--paper2);color:var(--ink);}
-        .bl-root .dc-band .dc-acts button.dc-status{border:1.5px solid var(--ink2);background:transparent;color:var(--ink);}
-        .bl-root .dc-band .dc-acts button.dc-status.done{background:var(--good-bg);border-color:var(--good);color:var(--good);}
-        .bl-root .bl-rmcard{color:var(--alert);}
-        .bl-root .bl-st-hero{background:var(--cream);border:1px solid var(--line);}
-        .bl-root .bl-st-name,.bl-root .bl-st-status .sts-text b,.bl-root .bl-st-recipe .str-hd,.bl-root .bl-st-recipe .str-row b{color:var(--ink);}
-        .bl-root .bl-panel h3,.bl-root .bl-st-panel h3{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);}
-        .bl-root .bl-panel h3::before,.bl-root .bl-st-panel h3::before{content:none;}
-        .bl-root .bl-field label,.bl-root .bl-field2 label,.bl-root .bl-mixday-field label{font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:6px;}
-        .bl-root .bl-field input,.bl-root .bl-field select,.bl-root .bl-field2 input,.bl-root .bl-field2 select,.bl-root .bl-mixday-field input,.bl-root .bl-type select,.bl-root .bl-type input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]){min-height:52px;font-size:16px;font-weight:600;padding:0 14px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);color:var(--ink);box-sizing:border-box;}
-        .bl-root .bl-type select{background-color:var(--white);}
-        .bl-root .bl-add{height:52px;padding:0 18px;font-size:16px;font-weight:700;border:2px dashed var(--crust);border-radius:12px;color:var(--crust);}
-        .bl-root .bl-newday{height:56px;padding:0 24px;font-size:18px;font-weight:700;border-radius:12px;background:var(--chrome);color:var(--chrome-t);}
-        .bl-root .bl-newday:hover{background:var(--chrome2);}
-        .bl-root .bl-note{font-size:14px;color:var(--ink2);line-height:1.5;}
-        .bl-root .bl-build.active{box-shadow:none;border:2px solid var(--crust);}
-        .bl-root .bl-build-id{color:var(--sand);opacity:1;font-size:14px;}
-        .bl-root .ing-pct{width:104px;}
-        .bl-root .bl-type .ing-pct input{padding:0 24px 0 8px;}
-        .bl-root .ing-pct.main{min-height:52px;border-radius:12px;padding:0 10px;}
-        .bl-root .ing-pct.main b{position:static;margin-right:auto;font-size:14px;letter-spacing:0;text-transform:none;}
-        .bl-dnav{position:fixed;left:0;right:0;bottom:0;height:64px;background:var(--cream);border-top:1px solid var(--line);display:flex;z-index:95;padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box;}
-        .bl-dnav .dn-brand,.bl-dnav .dn-spacer,.bl-dnav .dn-pref{display:none;}
-        .bl-dnav .dn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;}
-        .bl-dnav .dn.on{color:var(--crust);font-weight:700;}
-        @media (min-width:900px){
-          .bl-root{padding-left:262px;padding-bottom:40px;}
-          .bl-dnav{top:0;bottom:0;right:auto;width:240px;height:auto;flex-direction:column;justify-content:flex-start;border-top:none;border-right:1px solid var(--line);padding:24px 16px;gap:6px;box-sizing:border-box;}
-          .bl-dnav .dn-brand{display:block;font-family:'Fraunces',serif;font-weight:600;font-size:24px;margin:0 0 18px 6px;color:var(--ink);}
-          .bl-dnav .dn-spacer{display:block;flex:1;}
-          .bl-dnav .dn,.bl-dnav .dn-pref{display:flex;flex:none;flex-direction:row;justify-content:flex-start;gap:12px;height:52px;padding:0 14px;border-radius:12px;font-size:16px;}
-          .bl-dnav .dn-pref{border:none;background:transparent;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);align-items:center;cursor:pointer;}
-          .bl-dnav .dn.on,.bl-dnav .dn-pref.on{background:var(--paper2);color:var(--ink);}
-          .bl-gear{display:none;}
-        }
-        /* one dropdown arrow everywhere: same glyph, 14px from the right edge, text never runs under it */
-        .bl-root select{appearance:none !important;-webkit-appearance:none !important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%231F1A15' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;background-repeat:no-repeat !important;background-position:right 14px center !important;background-size:14px 14px !important;padding-right:40px !important;text-overflow:ellipsis;}
-        .bl-root .lpu-ctl select{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23F5EFE3' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;}
-        .bl-root .bl-ingwrap .ing-name{padding-right:44px !important;}
-        .bl-root .bl-ingdrop-btn{right:0 !important;width:40px !important;color:var(--ink) !important;} .bl-root .bl-ingdrop-btn svg{margin-right:0;}
-      
-        .bl-root.dark{color-scheme:dark;--chrome:#0B0907;--chrome2:#1A1510;--chrome3:#2A2219;--chrome-t:#F3ECDF;--chrome-m:#B5A892;--paper:#16120E;--paper2:#2C241B;--cream:#211B15;--ink:#F3ECDF;--ink2:#BDB09E;--line:#3B3228;--crust:#D08A4F;--crust2:#E3A06A;--active:#E0904F;--passive:#4A3D2A;--passive-line:#6A5838;--sand:#A89A86;--alert:#F0867B;--alert-bg:#3D1F1B;--good:#6FC29A;--good-bg:#1F3A2D;--seg:#2C241B;--line-s:#33291F;--line-b:#5A4B3A;--tag-bg:#4A3D2A;--tag-t:#F0C987;--btn:#0B0907;--btn-t:#F3ECDF;--btn-line:#BDB09E;--btn-h:#F3ECDF;--btn-ht:#16120E;--white:#2A2219;--on-ink:#16120E;--tint:#2A2219;--tint-c:#1D2A30;--line-c:#31474F;--teal:#6EC1D9;--blue:#8DB6E6;--paper-0:rgba(22,18,14,0);}
-        .bl-root.dark input,.bl-root.dark select,.bl-root.dark textarea{color:var(--ink);} .bl-root.dark ::placeholder{color:var(--sand);}
-        .bl-root.dark .bl-dnav [data-tip]:hover::after{background:var(--cream);color:var(--ink);border:1px solid var(--line);}
-        .bl-dnav .dn-theme{margin-bottom:0;}
-        .rc-log .brc-revert{white-space:nowrap;} .rc-log-hd h3{white-space:nowrap;}
-        .rc-log{padding:16px;} .rc-log-hd{display:flex;align-items:center;justify-content:space-between;gap:10px;} .rc-log-hd h3{margin:0;} .rc-log-now{display:block;font-size:14px;color:var(--ink2);margin:2px 0 10px;}
-        .rc-log .brc-revert{min-height:44px;padding:0 14px;border:1.5px solid var(--ink);border-radius:12px;background:var(--cream);color:var(--ink);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .rc-log-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0;} .rc-log-list>li{padding:12px 0;border-top:1px solid var(--line);} .rc-log-when{display:flex;justify-content:space-between;gap:10px;align-items:baseline;} .rc-log-when b{font-size:16px;} .rc-log-when span{font-size:14px;color:var(--ink2);}
-        .rc-log-list ul{margin:6px 0 0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:3px;font-size:15px;line-height:1.4;} .rc-log-none{margin:6px 0 0;font-size:14px;color:var(--ink2);}
-        .rc-log-more{margin-top:4px;border-top:1px solid var(--line);} .rc-log-more summary{min-height:48px;display:flex;align-items:center;font:700 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;}
-        /* ---- one primary-button style: dark fill, outline, light on hover ---- */
-        .bl-root .bl-btn,.bl-root .td-next,.bl-root .rc-new,.bl-root .rc-save,.bl-root .rn-open,.bl-root .td-open,.bl-root .bl-feed-btn,.bl-root .help-send,.bl-root .bl-save,.bl-root .cs-btn,.bl-root .brc-ai-btn,.bl-root .bl-donebtn,.bl-root .dtc-apply,.bl-root .bl-anchor,.bl-root .bl-simple .btn,.bl-root .bl-sheet-done{background:var(--btn);color:var(--btn-t);border:1.5px solid var(--btn-line);box-shadow:none;transition:background .15s,color .15s,border-color .15s;}
-        .bl-root .bl-btn:hover:not(:disabled),.bl-root .td-next:hover:not(:disabled),.bl-root .rc-new:hover:not(:disabled),.bl-root .rc-save:hover:not(:disabled),.bl-root .rn-open:hover:not(:disabled),.bl-root .td-open:hover:not(:disabled),.bl-root .bl-feed-btn:hover:not(:disabled),.bl-root .help-send:hover:not(:disabled),.bl-root .bl-save:hover:not(:disabled),.bl-root .cs-btn:hover:not(:disabled),.bl-root .brc-ai-btn:hover:not(:disabled),.bl-root .bl-donebtn:hover:not(:disabled),.bl-root .dtc-apply:hover:not(:disabled),.bl-root .bl-anchor:hover:not(:disabled),.bl-root .bl-simple .btn:hover:not(:disabled),.bl-root .bl-sheet-done:hover:not(:disabled){background:var(--btn-h);color:var(--btn-ht);border-color:var(--btn-line);}
-        .bl-root .bl-btn:focus-visible,.bl-root .td-next:focus-visible,.bl-root .rc-new:focus-visible,.bl-root .rc-save:focus-visible,.bl-root .rn-open:focus-visible,.bl-root .td-open:focus-visible,.bl-root .bl-feed-btn:focus-visible,.bl-root .help-send:focus-visible,.bl-root .bl-save:focus-visible,.bl-root .cs-btn:focus-visible,.bl-root .brc-ai-btn:focus-visible,.bl-root .bl-donebtn:focus-visible,.bl-root .dtc-apply:focus-visible,.bl-root .bl-anchor:focus-visible,.bl-root .bl-simple .btn:focus-visible,.bl-root .bl-sheet-done:focus-visible{outline:2px solid var(--crust);outline-offset:2px;}
-        .bl-root.dark .rc-stats{background:var(--cream);color:var(--ink);border:1px solid var(--line);}
-        @media print{.bl-root.dark{--paper:#F5F0E6;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--good:#2D6A4F;--good-bg:#DDEBE3;--alert:#A3261C;--alert-bg:#F6DDD9;--crust:#8A4B1F;--paper-0:rgba(245,240,230,0);background:#fff;color:#1F1A15;}}
-`}</style>
+      `}</style>
 
       {view === "home" && (
-        <div className={"bl-home" + (homeTab === "recipes" && builderView === "edit" && editingDraft ? " rc-ed" : "")}>
+        <div className="bl-home">
           <div className="bl-home-hd">
-            <div className="bl-dest-hd">
-              <div><p className="eb">{homeTab === "prefs" ? "LIBRARY" : ({ today: "TODAY", bakedays: "RUNS", shop: "FROM YOUR RUNS" }[homeTab] || "LIBRARY")}</p>
-                <h1>{{ today: "Today", bakedays: "Plan", shop: "Shop", prefs: "Preferences" }[homeTab] || "Library"}</h1></div>
-              {isLibTab && <button className={"bl-gear" + (homeTab === "prefs" ? " on" : "")} data-f="home-prefs" aria-label="Preferences" onClick={() => setHomeTab(homeTab === "prefs" ? lastLib.current : "prefs")}>{GEAR_ICON}</button>}
+            <div className="bl-title"><HapLogo className="bl-hap-logo" /><span className="bl-prodname">BakeLab</span><small>production studio</small><span className="bl-build-id" data-k="buildid">build {BUILD_ID}</span></div>
+            <div className="bl-home-tabs">
+              <button className={homeTab === "bakedays" ? "on" : ""} onClick={() => setHomeTab("bakedays")}>Runs</button>
+              <button className={homeTab === "recipes" ? "on" : ""} onClick={() => { setHomeTab("recipes"); setBuilderView("list"); }}>Recipes</button>
+              <button className={homeTab === "pantry" ? "on" : ""} onClick={() => setHomeTab("pantry")}>Pantry</button>
+              <button className={homeTab === "equipment" ? "on" : ""} data-f="home-equipment" onClick={() => setHomeTab("equipment")}>Equipment</button>
+              <button className={homeTab === "starter" ? "on" : ""} onClick={() => setHomeTab("starter")}>{(starter.name && starter.name.trim()) || "Starter"}</button>
             </div>
-            {LIB_KEYS.indexOf(homeTab) !== -1 && <SlideTabs dataK="libtabs" value={homeTab} onChange={(k) => { setHomeTab(k); if (k === "recipes") setBuilderView("list"); }} options={[{ key: "recipes", label: "Recipes", f: "home-recipes" }, { key: "equipment", label: "Equipment", f: "home-equipment" }, { key: "starter", label: "Starters", f: "home-starter" }].concat(modules.pantry ? [{ key: "pantry", label: "Pantry", f: "home-pantry" }] : [])} />}
           </div>
-
-          {homeTab === "today" && (
-            <div className="bl-slidepanel bl-today" data-k="todaytab">
-              <div className="td-cols">
-                <div className="td-run">
-                  {days.filter((d) => !d.complete).length === 0 ? (
-                    <div className="bl-simple"><h3>No run in progress</h3><p>Start a run to plan, prep, build the levain and mix.</p><button className="btn" onClick={newDay}>+ New run</button></div>
-                  ) : days.filter((d) => !d.complete).sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => {
-                    const act = (Array.isArray(d.day && d.day.slots) ? d.day.slots : []).filter((x) => (x.loaves || 0) > 0);
-                    const built = Array.isArray(d.day && d.day.doneBatches) ? d.day.doneBatches.length : 0;
-                    const loaves = act.reduce((n, x) => n + (x.loaves || 0), 0);
-                    return (
-                      <div className="td-card" key={d.id} data-k="todayrun">
-                        <div className="td-top"><InlineName as="b" value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /><span className="td-tag">{built > 0 ? "Mixing" : "Planned"}</span></div>
-                        <p>{(d.date || "—") + " · " + (act.length ? act.length + (act.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves" : "no recipes yet")}</p>
-                        {built > 0 && <p>{built} {built === 1 ? "mix" : "mixes"} built</p>}
-                        <button className="td-open" data-f="open-run" onClick={() => openDay(d.id)}>Open run</button>
-                      </div>
-                    );
-                  })}
-                </div>
-                <FoodSafetyLog tempUnit={tempUnit} cToU={cToU} uToC={uToC} />
-              </div>
-            </div>
-          )}
-
-          {homeTab === "shop" && <div className="bl-slidepanel" data-k="shoptab"><ShopTab days={days} /></div>}
 
           {homeTab === "bakedays" && (<>
           <div className="bl-home-actions"><button className="bl-newday" onClick={newDay}>+ New run</button></div>
           {days.length === 0 ? (
             <div className="bl-emptytab">No runs yet — create your first.</div>
           ) : (
-            <div className="bl-daygrid rn-grid">
+            <div className="bl-daygrid">
               {[...days].sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => {
                 const sl = Array.isArray(d.day && d.day.slots) ? d.day.slots : [];
                 const active = sl.filter((s) => (s.loaves || 0) > 0);
@@ -4325,24 +3664,24 @@ export default function App() {
                 const bakeDates = [...new Set(sess.map((s) => s.date).filter(Boolean))].sort();
                 const bakeLine = bakeDates.length ? (bakeDates.length === 1 ? ("bake " + bakeDates[0]) : (bakeDates.length + " bake dates · " + bakeDates.map((d) => d.slice(5)).join(", "))) : "";
                 const done = !!d.complete;
-                const fmtD = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return iso; } };
-                const uniq = [...new Set(active.map((s) => (s.draft && s.draft.name) || "—"))];
-                const nameLine = uniq.length > 3 ? uniq.slice(0, 3).join(", ") + " +" + (uniq.length - 3) + " more" : uniq.join(", ");
-                const bakeTxt = bakeDates.length ? (bakeDates.length === 1 ? "Bake " + fmtD(bakeDates[0]) : bakeDates.length + " bake dates · " + bakeDates.map(fmtD).join(", ")) : "";
                 return (
-                  <div className={"bl-daycard rn-card" + (done ? " done" : "")} key={d.id} data-k="runcard" onClick={() => openDay(d.id)}>
-                    <div className="rn-top">
-                      <span className="dc-date">{d.date ? fmtD(d.date) : "No date"}</span>
-                      <button className={"dc-status rn-status" + (done ? " done" : "")} title="Toggle active / complete" onClick={(e) => { e.stopPropagation(); toggleComplete(d.id); }}><i aria-hidden="true" />{done ? "Done" : "Active"}</button>
+                  <div className={"bl-daycard" + (done ? " done" : "")} key={d.id} onClick={() => openDay(d.id)}>
+                    <div className="dc-band">
+                      <div className="dc-top">
+                        <span className="dc-date">{d.date || "—"}</span>
+                        <div className="dc-acts">
+                          <button className={"dc-status" + (done ? " done" : "")} title="Toggle active / complete" onClick={(e) => { e.stopPropagation(); toggleComplete(d.id); }}>{done ? "✓ Done" : "● Active"}</button>
+                          <button title="Duplicate" onClick={(e) => { e.stopPropagation(); dupDay(d.id); }}>⧉</button>
+                          <button title="Delete" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: d.id, name: d.name, kind: "day" }); }}>×</button>
+                        </div>
+                      </div>
+                      <div className="dc-name">{d.name || "Untitled"}</div>
                     </div>
-                    <div className="dc-name"><InlineName value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /></div>
-                    <div className="dc-sum">{active.length ? (active.length + (active.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves") : "No recipes yet"}</div>
-                    {nameLine && <div className="dc-recipes">{nameLine}</div>}
-                    {bakeTxt && <div className="dc-bake">{bakeTxt}</div>}
-                    <div className="rn-foot">
-                      <button className="rn-open" data-f="open-run-card" onClick={(e) => { e.stopPropagation(); openDay(d.id); }}>Open run</button>
-                      <button className="rn-ic" title="Duplicate" aria-label="Duplicate run" onClick={(e) => { e.stopPropagation(); dupDay(d.id); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-                      <button className="rn-ic del" title="Delete" aria-label="Delete run" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: d.id, name: d.name, kind: "day" }); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+                    <div className="dc-body">
+                      <div className="dc-sum">{active.length ? (active.length + (active.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves") : "empty"}</div>
+                      <div className="dc-recipes">{names || "No recipes set yet"}</div>
+                      {bakeLine && <div className="dc-bake">{bakeLine}</div>}
+                      <div className="dc-open">Open →</div>
                     </div>
                   </div>
                 );
@@ -4352,58 +3691,31 @@ export default function App() {
           <div className="bl-note">Each run saves its own recipes, loaf counts, schedule, temperatures and levain feed plan. Your recipe library and starter settings are shared across every run.</div>
           </>)}
 
-          {homeTab === "recipes" && (<div className={"bl-slidepanel rc-wrap" + slideDir + (builderView === "edit" && editingDraft ? " rc-editing" : "")} data-k="recipes2">
-            <div className="rc-list" data-k="reclist">
-              <label className="rc-search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-f="rec-search" type="search" placeholder="Search recipes" aria-label="Search recipes" value={recQuery} onChange={(e) => setRecQuery(e.target.value)} /></label>
-              <div className="rc-rows">
-                {coreRecipes.length === 0 && remixes.length === 0 && <div className="bl-emptytab">No recipes yet. Create your first.</div>}
-                {[...coreRecipes.map((r) => ({ r, remix: false })), ...remixes.map((r) => ({ r, remix: true }))].filter((x) => !recQuery.trim() || normName(x.r.name).includes(normName(recQuery))).map(({ r, remix }) => {
-                  const inRun = openRunRecipeIds.has(r.id), sel = builderView === "edit" && editingDraft && editingRecipeId === r.id;
-                  const fl = (r.flours || []).slice(1).sort((a, b) => (+b.pct || 0) - (+a.pct || 0))[0];
-                  return (
-                    <div className={"bl-recipe-card" + (remix ? " remix" : "") + (sel ? " sel" : "") + (inRun ? " inrun" : "")} key={r.id} data-id={r.id} onClick={() => (remix ? openEditRemix(r.id) : openEditCore(r.id))}>
-                      <div className="brc-body">
-                        <div className="brc-name"><InlineName value={r.name} onCommit={(v) => renameRecipe(r.id, remix, v)} placeholder="Recipe name" />{inRun && <span className="rc-tag">In this run</span>}{remix && <span className="rc-tag rmx">Remix</span>}</div>
-                        <div className="brc-meta">{r.loafWeight} g · {r.water}% water · {(+r.levain || 0) > 0 ? r.levain + "% levain" : "no levain"}{fl && (+fl.pct || 0) >= 10 ? " · " + fl.pct + "% " + String(fl.name || "").replace(/ flour$/i, "").toLowerCase() : ""}</div>
-                      </div>
-                      <i className="rc-chev" aria-hidden="true">›</i>
-                    </div>
-                  );
-                })}
+          {homeTab === "recipes" && (<>
+          {builderView === "edit" && editingDraft ? (
+            <div className="bl-recipe-editor">
+              <div className="bl-re-hd">
+                <button className="bl-back" onClick={cancelEdit} title="Back to recipes"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+                <span className="bl-re-title">{editingIsRemix ? "Remix" : (editingRecipeId ? "Edit core recipe" : "New core recipe")}</span>
+                <button className="bl-newday" style={{marginLeft:"auto"}} onClick={saveEdit}>Save</button>
               </div>
-              <div className="rc-listbar">
-                <button className="rc-new" data-f="new-recipe" onClick={openNewCore}>New recipe</button>
-                {aiOn && <button className="rc-ai" data-f="ask-ai" onClick={openNewCore}>Ask AI</button>}
-              </div>
-              {modules.pantry && <button className="rc-link" data-f="openPantryFromRecipes" onClick={() => setHomeTab("pantry")}><span><b>Ingredients</b><small>Prices and stock live in the Pantry</small></span><i aria-hidden="true">›</i></button>}
-            </div>
-            <div className="rc-pane" data-k="recpane">
-              {builderView === "edit" && editingDraft ? (
-            <div className="bl-recipe-editor rc-editor">
-              <div className="rc-hd">
-                <button className="bl-back" onClick={cancelEdit} aria-label="Back to recipes" title="Back to recipes"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
-                <div className="rc-hd-t"><p className="eb">{editingIsRemix ? "REMIX" : "RECIPE"}</p><InlineName as="h2" value={editingDraft.name || "New recipe"} onCommit={(v) => patchEdit({ name: v })} placeholder="Recipe name" /></div>
-              </div>
-              {(() => {
-                const th = Math.round(trueHydration(editingDraft) * 10) / 10, fsum = (editingDraft.flours || []).reduce((a, f, i) => a + (i === 0 ? mainPct(editingDraft) : (+f.pct || 0)), 0);
-                return (
-                  <div className="rc-stats" data-k="recstats">
-                    <div><small>Hydration</small><b>{th}%</b></div>
-                    <div><small>Flours</small><b>{Math.round(fsum)}%</b></div>
-                    <div><small>Dough</small><b>{fmtG(editingDraft.loafWeight || 850)} g</b></div>
-                    <div><small>Levain</small><b>{+editingDraft.levain || 0}%</b></div>
-                  </div>);
-              })()}
-              <div className="rc-cols bl-re-form">
-                <div className="rc-col">
-                  <section className="rc-card" data-k="rc-basics"><h3>Basics</h3>
+              <RecipeAssistPanel
+                draft={editingDraft}
+                hasExisting={!!editingRecipeId}
+                onApplyFull={(r) => { const tidy = (xs, inc) => (Array.isArray(xs) ? xs.map((x) => ({ ...x, id: x.id || uid(), when: inc ? cleanIncWhen(x.when) : cleanWhen(x.when) })) : undefined); setEditingDraft((d) => ({ ...blankRecipe(), ...r, ...(tidy(r.liquids) ? { liquids: tidy(r.liquids) } : {}), ...(tidy(r.inclusions, true) ? { inclusions: tidy(r.inclusions, true) } : {}), id: (d && d.id) || uid() })); }}
+                onApplyPatch={(changes) => setEditingDraft((d) => (d ? { ...d, ...changes } : d))}
+              />
+              <div className="bl-re-form">
                 <div className="bl-field"><label>Recipe name</label><BufferedInput className="bl-re-name-input" value={editingDraft.name || ""} onCommit={(v) => patchEdit({ name: v })} placeholder="Name this recipe" /></div>
-                    <div className="bl-re-row">
+                <div className="bl-re-row">
                   <div className="bl-field2"><label>Loaf weight (g)</label><input type="number" min="0" value={editingDraft.loafWeight || 850} onChange={(e) => patchEdit({ loafWeight: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Autolyse (min)</label><input type="number" min="0" value={editingDraft.autolyse ?? 45} onChange={(e) => patchEdit({ autolyse: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Proofing container</label><select data-f="shape" value={proofInfo(editingDraft.shape).key} onChange={(e) => patchEdit({ shape: e.target.value })}>{PROOF_CONTAINERS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
-                    </div>
-                  </section>
-                  <section className="rc-card" data-k="rc-flours"><h3>Flours</h3><p className="rc-hint">Percentages are of total flour. The first flour balances the rest to 100.</p>
+                </div>
+                <div className="bl-re-row">
+                  <div className="bl-field2"><label>Wholesale price / loaf ($)</label><input type="number" min="0" step="0.25" value={editingDraft.price ?? 0} onChange={(e) => patchEdit({ price: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                </div>
+                <div className="bl-subhead">Flours · main balances to 100%</div>
                 {(editingDraft.flours || []).map((f, idx) => (
                   <div className="ing-row" key={f.id}>
                     <IngredientInput className="ing-name" value={f.name} onCommit={(v) => patchEditFlour(idx, { name: v })} placeholder={"Flour " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} />
@@ -4413,14 +3725,13 @@ export default function App() {
                     {idx === 0 ? <span className="ing-x ph" /> : <button className="ing-x" onClick={() => removeEditFlour(idx)}>×</button>}
                   </div>
                 ))}
-                    <button className="bl-add" data-f="add-flour" onClick={addEditFlour}>+ Add flour</button>
-                    <div className="rc-chip ok" data-k="flourcheck">✓ Adds up to 100%</div>
-                  </section>
-                  <section className="rc-card" data-k="rc-water"><h3>Water and salt</h3>
-                    <div className="bl-re-row">
+                <button className="bl-add" onClick={addEditFlour}>+ Flour</button>
+                <div className="bl-subhead">Water · Salt · Levain</div>
+                <div className="bl-re-row">
                   <div className="bl-field2"><label>Water %</label><input type="number" min="0" value={editingDraft.water || 0} onChange={(e) => patchEdit({ water: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Salt %</label><input type="number" min="0" value={editingDraft.salt || 0} onChange={(e) => patchEdit({ salt: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
+                  <div className="bl-field2"><label>Levain %</label><input type="number" min="0" value={editingDraft.levain || 0} onChange={(e) => patchEdit({ levain: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                </div>
                 <div className="bl-bass">
                   <label className="bl-bass-tog"><input type="checkbox" checked={!!editingDraft.bassinage} onChange={(e) => patchEdit({ bassinage: e.target.checked })} /><span>Bassinage — hold water back, work in after gluten development</span></label>
                   {editingDraft.bassinage && (
@@ -4446,16 +3757,7 @@ export default function App() {
                 <button className="bl-add" onClick={addEditLiq}>+ Liquid</button>
                 <HydrationLine t={editingDraft} onSetWater={(w) => patchEdit({ water: w })} />
                 <ScaldEditor t={editingDraft} onPatch={patchEdit} />
-                  </section>
-                </div>
-                <div className="rc-col">
-                  <section className="rc-card" data-k="rc-levain"><h3>Levain</h3>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Levain %</label><input type="number" min="0" value={editingDraft.levain || 0} onChange={(e) => patchEdit({ levain: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Hydration %</label><input type="number" min="0" value={editingDraft.levHyd ?? 100} onChange={(e) => patchEdit({ levHyd: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                  </section>
-                  <section className="rc-card" data-k="rc-inc"><h3>Inclusions</h3>
+                <div className="bl-subhead">Inclusions</div>
                 {(editingDraft.inclusions || []).map((f, idx) => (
                   <div className="ing-row" key={f.id}>
                     <IngredientInput className="ing-name" value={f.name} onCommit={(v) => patchEditInc(idx, { name: v })} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
@@ -4468,32 +3770,24 @@ export default function App() {
                     </span>
                   </div>
                 ))}
-                    <button className="bl-add" data-f="add-inclusion" onClick={addEditInc}>+ Add inclusion</button>
-                  </section>
-                  <section className="rc-card" data-k="rc-notes"><h3>Notes</h3>
-                <BufferedInput className="bl-notes-ta" rows={4} value={editingDraft.notes || ""} onCommit={(v) => patchEdit({ notes: v })} placeholder="What happened last time, what to change…" />
-                  </section>
-                  <details className="rc-card rc-more" data-k="rc-more"><summary><h3>More settings</h3><span>Autolyse, bake, levain build</span></summary>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Autolyse (min)</label><input type="number" min="0" value={editingDraft.autolyse ?? 45} onChange={(e) => patchEdit({ autolyse: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Wholesale price / loaf ($)</label><input type="number" min="0" step="0.25" value={editingDraft.price ?? 0} onChange={(e) => patchEdit({ price: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Dough</div>
-                    <div className="bl-re-row">
+                <button className="bl-add" onClick={addEditInc}>+ Inclusion</button>
+                <div className="bl-subhead">Dough</div>
+                <div className="bl-re-row">
                   <div className="bl-field2"><label>Target dough temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.ddt ?? DDT_DEFAULT_C))} onChange={(e) => patchEdit({ ddt: uToC(Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Bake</div>
-                    <div className="bl-re-row">
+                </div>
+                <div className="bl-subhead">Bake</div>
+                <div className="bl-re-row">
                   <div className="bl-field2"><label>Temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.bakeTemp ?? 245))} onChange={(e) => patchEdit({ bakeTemp: uToC(Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Bake time (min)</label><input type="number" min="1" value={editingDraft.bakeMin ?? 45} onChange={(e) => patchEdit({ bakeMin: Math.max(1, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Steam (min)</label><input type="number" min="0" value={editingDraft.steamMin ?? 20} onChange={(e) => patchEdit({ steamMin: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Levain build</div>
-                    <div className="bl-re-row">
+                </div>
+                <div className="bl-subhead">Levain build</div>
+                <div className="bl-re-row">
+                  <div className="bl-field2"><label>Hydration %</label><input type="number" min="0" value={editingDraft.levHyd ?? 100} onChange={(e) => patchEdit({ levHyd: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Inoculation %</label><input type="number" min="0" value={editingDraft.levInoc ?? 10} onChange={(e) => patchEdit({ levInoc: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Build to peak (h)</label><input type="number" min="0" step="0.25" value={editingDraft.levBuildHrs ?? 5} onChange={(e) => patchEdit({ levBuildHrs: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Ref temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.levRefTemp ?? 24))} onChange={(e) => patchEdit({ levRefTemp: uToC(Number(e.target.value) || 0) })} /></div>
-                    </div>
+                </div>
                 <div className="bl-re-row" data-k="levseed">
                   <div className="bl-field2"><label>Seed starter hydration % <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={editingDraft.levSeedHyd ?? ""} onChange={(e) => patchEdit({ levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={editingDraft.levSeedName ?? ""} onChange={(e) => patchEdit({ levSeedName: e.target.value })} /></div>
@@ -4502,12 +3796,31 @@ export default function App() {
                   <div className="bl-field2"><label>Sugar in levain % <span className="bl-sub-note">of levain flour · on top of the dough's sugar</span></label><input data-f="levSugar" type="number" min="0" step="0.5" value={editingDraft.levSugar ?? 0} onChange={(e) => patchEdit({ levSugar: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   {(+editingDraft.levSugar || 0) > 0 && <div className="bl-field2"><label>Which sugar</label><IngredientInput className="ing-name" value={editingDraft.levSugarName || ""} placeholder="Granulated sugar" onCommit={(v) => patchEdit({ levSugarName: v })} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" /></div>}
                 </div>
-                  </details>
-                  {aiOn && editingRecipeId && !editingIsRemix && (() => {
-                    const r = coreRecipes.find((x) => x.id === editingRecipeId); if (!r) return null;
-                    return (
-                      <div className="rc-card rc-ai-card" data-k="rc-analyze">
-                        <h3>Analyze</h3>
+                <div className="bl-subhead">Notes <span className="bl-sub-note">carries between bakes · shared with the Prep tab</span></div>
+                <BufferedInput className="bl-notes-ta" rows={4} value={editingDraft.notes || ""} onCommit={(v) => patchEdit({ notes: v })} placeholder="What happened last time, what to change…" />
+                {editingIsRemix && <button className="bl-promote-btn" onClick={() => { promoteRemixToCore(editingRecipeId); setBuilderView("list"); }}>↑ Save as core recipe</button>}
+              </div>
+            </div>
+          ) : (
+            <div className="bl-builder-list">
+              <div className="bl-home-actions"><button className="bl-newday" onClick={openNewCore}>+ New recipe</button></div>
+              <div className="bl-subhead bl-builder-sh">Core recipes</div>
+              {coreRecipes.length === 0 && <div className="bl-emptytab">No core recipes yet — create your first.</div>}
+              <div className="bl-recipe-grid">
+                {coreRecipes.map((r) => (
+                  <div className="bl-recipe-card" key={r.id} onClick={() => openEditCore(r.id)}>
+                    <div className="brc-band">
+                      <div className="brc-name">{r.name}</div>
+                      <button className="brc-del" title="Delete" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: r.id, name: r.name, kind: "core" }); }}>×</button>
+                    </div>
+                    <div className="brc-body">
+                      <div className="brc-meta">{r.flours && r.flours.map((f, i) => (i === 0 ? `${Math.max(0, 100 - (r.flours.slice(1).reduce((a, x) => a + (+x.pct || 0), 0)))}% ${f.name}` : `${f.pct}% ${f.name}`)).join(" · ")}</div>
+                      <div className="brc-meta">{r.loafWeight}g · {r.water}% water · {r.levain}% levain @ {r.levHyd ?? 80}% · <b>{Math.round(trueHydration(r) * 10) / 10}% true hyd</b></div>
+                      <div className="brc-stamp" data-k="recipestamp" onClick={(e) => e.stopPropagation()}>
+                        <span data-k="stamptext">{coreStampText(r)}</span>
+                        {r.prev && <button className="brc-revert" data-f="revert-recipe" title="Go back to the version from before the last save" onClick={() => setRevertTarget({ id: r.id, name: r.name })}>↶ Revert</button>}
+                      </div>
+                      <div className="brc-ai" onClick={(e) => e.stopPropagation()}>
                         <div className="brc-ai-row">
                           <label>loaves <input type="number" min="1" value={aiLoaves[r.id] ?? 24} onChange={(e) => setAiLoaves((st) => ({ ...st, [r.id]: Math.max(1, Number(e.target.value) || 1) }))} /></label>
                           <button className="brc-ai-btn" disabled={aiState[r.id] && aiState[r.id].loading} onClick={() => runAnalysis(r)}>{aiState[r.id] && aiState[r.id].loading ? "Analyzing…" : "✦ Analyze"}</button>
@@ -4524,45 +3837,40 @@ export default function App() {
                             </div>
                           );
                         })()}
-                      </div>);
-                  })()}
-                  {editingRecipeId && !editingIsRemix && (() => {
-                    const r = coreRecipes.find((x) => x.id === editingRecipeId); if (!r) return null;
-                    return (
-                      <section className="rc-card rc-log" data-k="recipestamp">
-                        <div className="rc-log-hd"><h3>Change log</h3>{r.prev ? <button className="brc-revert" data-f="revert-recipe" title="Go back to the version from before the last save" onClick={() => setRevertTarget({ id: r.id, name: r.name })}>↶ Revert</button> : null}</div>
-                        <small className="rc-log-now" data-k="stamptext">{coreStampText(r)}</small>
-                        {(() => {
-                          const L = logEntries(r), row = (en, i) => (
-                            <li key={i} data-k="logentry"><div className="rc-log-when"><b>{({ created: "Created", reverted: "Reverted" }[en.kind] || "Saved")}</b><span>{fmtStamp(en.at)}</span></div>{en.changes && en.changes.length ? <ul>{en.changes.map((c, j) => <li key={j}>{c}</li>)}</ul> : <p className="rc-log-none">No details recorded</p>}</li>);
-                          return L.length ? (<><ol className="rc-log-list">{L.slice(0, 3).map(row)}</ol>{L.length > 3 && <details className="rc-log-more"><summary>Earlier changes ({L.length - 3})</summary><ol className="rc-log-list">{L.slice(3).map((en, i) => row(en, i + 3))}</ol></details>}</>) : <p className="rc-log-none">Changes will be listed here after your next save.</p>;
-                        })()}
-                      </section>);
-                  })()}
-                </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
-              {aiOn && <div className="rc-askai">
-              <RecipeAssistPanel
-                draft={editingDraft}
-                hasExisting={!!editingRecipeId}
-                onApplyFull={(r) => { const tidy = (xs, inc) => (Array.isArray(xs) ? xs.map((x) => ({ ...x, id: x.id || uid(), when: inc ? cleanIncWhen(x.when) : cleanWhen(x.when) })) : undefined); setEditingDraft((d) => ({ ...blankRecipe(), ...r, ...(tidy(r.liquids) ? { liquids: tidy(r.liquids) } : {}), ...(tidy(r.inclusions, true) ? { inclusions: tidy(r.inclusions, true) } : {}), id: (d && d.id) || uid() })); }}
-                onApplyPatch={(changes) => setEditingDraft((d) => (d ? { ...d, ...changes } : d))}
-              />
-              </div>}
-                {editingIsRemix && <button className="bl-promote-btn" onClick={() => { promoteRemixToCore(editingRecipeId); setBuilderView("list"); }}>↑ Save as core recipe</button>}
-              <div className="rc-bar" data-k="recbar">
-                <button className="rc-save" data-f="save-recipe" onClick={saveEdit}>Save recipe</button>
-                {!editingIsRemix && <button className="rc-add" data-f="add-to-run" disabled={!openRunId} onClick={() => addRecipeToRun()}>Add to run</button>}
-                {editingRecipeId && <button className="rc-del" data-f="delete-recipe" aria-label="Delete recipe" onClick={() => setDelTarget({ id: editingRecipeId, name: editingDraft.name, kind: editingIsRemix ? "remix" : "core" })}>Delete</button>}
+              <div className="bl-subhead bl-builder-sh">Remixes</div>
+              {remixes.length === 0 && <div className="bl-emptytab" style={{marginBottom:8}}>No remixes yet — adjust a recipe on a run and hit Remix →</div>}
+              <div className="bl-recipe-grid">
+                {remixes.map((r) => (
+                  <div className="bl-recipe-card remix" key={r.id} onClick={() => openEditRemix(r.id)}>
+                    <div className="brc-band">
+                      <div className="brc-name">{r.name}</div>
+                      <button className="brc-del" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: r.id, name: r.name, kind: "remix" }); }}>×</button>
+                    </div>
+                    <div className="brc-body">
+                      <div className="brc-meta">{r.loafWeight}g · {r.water}% water · {r.levain}% levain @ {r.levHyd ?? 80}% · <b>{Math.round(trueHydration(r) * 10) / 10}% true hyd</b></div>
+                      <div className="brc-acts">
+                        <button className="brc-promote" onClick={(e) => { e.stopPropagation(); promoteRemixToCore(r.id); }}>↑ Core</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="bl-subhead bl-builder-sh">Ingredients</div>
+              <div className="bl-ing-manager">
+                <div className="bl-note">Ingredients now live in the Pantry tab, grouped and sorted A to Z. The flour, liquid and inclusion dropdowns in Plan and Recipes read from there.</div>
+                <button className="bl-add" data-f="openPantryFromRecipes" style={{ marginTop: 8 }} onClick={() => setHomeTab("pantry")}>Open Pantry</button>
               </div>
             </div>
-              ) : <div className="rc-empty">Pick a recipe to edit it, or start a new one.</div>}
-            </div>
-          </div>)}
+          )}
+          </>)}
 
-          {homeTab === "equipment" && <div className={"bl-slidepanel" + slideDir}><EquipmentTab equipment={equipment} setEquipment={setEquipment} /></div>}
-          {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
-          {homeTab === "pantry" && modules.pantry && <div className={"bl-slidepanel" + slideDir}><PantryTab pantry={pantry} setPantry={setPantry} costSettings={costSettings} setCostSettings={setCostSettings} coreRecipes={coreRecipes} /></div>}
+          {homeTab === "equipment" && <EquipmentTab equipment={equipment} setEquipment={setEquipment} />}
+          {homeTab === "pantry" && <PantryTab pantry={pantry} setPantry={setPantry} costSettings={costSettings} setCostSettings={setCostSettings} coreRecipes={coreRecipes} />}
           {homeTab === "starter" && (() => {
             const S = Math.max(0, +starter.mSeed || 0);
             const ratio = Math.max(0, +starter.mFlourRatio || 10);
@@ -4576,7 +3884,7 @@ export default function App() {
             const fedAgo = dateDiffDays(starter.lastFed || todayISO(), todayISO());
             const status = daysUntil < 0 ? "overdue" : daysUntil <= 1 ? "due" : "fresh";
             return (
-            <div className={"bl-starter bl-slidepanel" + slideDir}>
+            <div className="bl-starter">
               <div className="bl-st-hero">
                 <div className="bl-st-id">
                   <div className="bl-st-name">◆ {starter.name}</div>
@@ -4671,66 +3979,64 @@ export default function App() {
       )}
 
       {view === "editor" && (<>
-      <div className="bl-runhd" data-k="runhd">
-        <button className="bl-back" onClick={backHome} title="Back" aria-label="Back to runs"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 5l-7 7 7 7"/></svg></button>
-        <div className="rh-main">
-          <p className="eb">{(dayDate ? new Date(dayDate + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }).toUpperCase().replace(",", "") : "RUN") + " · RUN"}</p>
-          <div className="rh-name"><BufferedInput className="bl-dayname" value={dayName} onCommit={(v) => setDayName(v)} placeholder="Run name" /><button type="button" className="nm-pencil" data-f="rename-run" aria-label="Rename run" title="Rename" onClick={(e) => { const i = e.currentTarget.parentElement.querySelector("input"); if (i) { i.focus(); i.select(); } }}><PencilIcon /></button></div>
+      <div className="bl-head">
+        <div className="bl-brandstrip"><HapLogo className="bl-hap-logo-sm" /><span className="bl-prodname-sm">BakeLab</span><span className="bl-build-id" data-k="buildid">build {BUILD_ID}</span>
+          <div className="bl-runnav" data-k="runnav">
+            <button data-f="nav-bakedays" onClick={() => goHomeTab("bakedays")}>Runs</button>
+            <button data-f="nav-recipes" onClick={() => goHomeTab("recipes")}>Recipes</button>
+            <button data-f="nav-pantry" onClick={() => goHomeTab("pantry")}>Pantry</button>
+            <button data-f="nav-equipment" onClick={() => goHomeTab("equipment")}>Equipment</button>
+            <button data-f="nav-starter" onClick={() => goHomeTab("starter")}>{(starter.name && starter.name.trim()) || "Starter"}</button>
+          </div>
         </div>
-        <label className="rh-date"><span>Mix day</span><input type="date" value={dayDate} onChange={(e) => handleDayDateChange(e.target.value)} /></label>
-        <span className="bl-build-id" data-k="buildid">build {BUILD_ID}</span>
+        <div className="bl-dayhd">
+          <button className="bl-back" onClick={backHome} title="Runs" aria-label="Home"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 11.5 12 4l9 7.5" /><path d="M5 10v9h5v-5h4v5h5v-9" /></svg></button>
+          <BufferedInput className="bl-dayname" value={dayName} onCommit={(v) => setDayName(v)} placeholder="Run name" />
+          <input className="bl-daydate" type="date" value={dayDate} onChange={(e) => handleDayDateChange(e.target.value)} />
+          <div className="bl-unittoggle bl-unittoggle-hd">
+            <button className={tempUnit === "C" ? "on" : ""} onClick={() => setTempUnit("C")}>°C</button>
+            <button className={tempUnit === "F" ? "on" : ""} onClick={() => setTempUnit("F")}>°F</button>
+          </div>
+        </div>
       </div>
 
-      <div className={"bl-tabs bl-stepper" + (navHidden ? " navhidden" : "")} ref={tabsRef} role="tablist" aria-label="Run steps">
-        {[["plan", "Plan", "Plan"], ["prep", "Prep", "Prep"], ["levain", "Levain", "Levain"], ["build", "Mix", "Mix"], ["fold", "Bulk/Shape", "Bulk/Shape"], ["bake", "Bake", "Bake"], ["timers", "Timers", "Timers"], ["costs", "Costs", "Costs"]]
-          .filter((t) => !MODULES.some((m) => m.key === t[0]) || modules[t[0]])
-          .map((t, i) => (
-            <button key={t[0]} role="tab" aria-selected={tab === t[0]} className={"bl-tab" + (tab === t[0] ? " on" : "")} data-f={"tab-" + t[0]} onClick={() => goTab(t[0])}><span className="num">{i + 1}</span><span className="tlabel">{t[1]}</span></button>
-          ))}
+      <div className={"bl-tabs" + (navHidden ? " navhidden" : "")} ref={tabsRef}>
+        <button className={"bl-tab" + (tab === "plan" ? " on" : "")} onClick={() => goTab("plan")}><span className="num">1</span><span className="tlabel">Plan</span><span className="tshort">Plan</span></button>
+        <button className={"bl-tab" + (tab === "prep" ? " on" : "")} onClick={() => goTab("prep")}><span className="num">2</span><span className="tlabel">Prep &amp; Shop</span><span className="tshort">Prep</span></button>
+        <button className={"bl-tab" + (tab === "levain" ? " on" : "")} onClick={() => goTab("levain")}><span className="num">3</span><span className="tlabel">Levain</span><span className="tshort">Levain</span></button>
+        <button className={"bl-tab" + (tab === "safety" ? " on" : "")} onClick={() => goTab("safety")}><span className="num">4</span><span className="tlabel">Food Safety</span><span className="tshort">Safety</span></button>
+        <button className={"bl-tab" + (tab === "build" ? " on" : "")} onClick={() => goTab("build")}><span className="num">5</span><span className="tlabel">Mix</span><span className="tshort">Mix</span></button>
+        <button className={"bl-tab" + (tab === "fold" ? " on" : "")} onClick={() => goTab("fold")}><span className="num">6</span><span className="tlabel">Bulk/Shape</span><span className="tshort">Bulk/Shape</span></button>
+        <button className={"bl-tab" + (tab === "bake" ? " on" : "")} onClick={() => goTab("bake")}><span className="num">7</span><span className="tlabel">Bake</span><span className="tshort">Bake</span></button>
+        <button className={"bl-tab" + (tab === "timers" ? " on" : "")} onClick={() => goTab("timers")}><span className="num">8</span><span className="tlabel">Timers</span><span className="tshort">Timers</span></button>
+        <button className={"bl-tab" + (tab === "costs" ? " on" : "")} onClick={() => goTab("costs")}><span className="num">9</span><span className="tlabel">Costs</span><span className="tshort">Costs</span></button>
       </div>
 
       {/* ---------- TAB 1: PLANNING ---------- */}
       {tab === "plan" && (<>
-      <div className="bl-plan2" data-k="plan2">
-
-        <div className="bl-runsum" data-k="runsum">
-          <div><span>Total this run</span><b>{types.reduce((a, x) => a + (+x.loaves || 0), 0)} loaves</b></div>
-          <div><span>Mix starts</span><b>{fmtClock(startMin)}</b></div>
+      <div className="bl-panel">
+        <h3>Run timing</h3>
+        <div className="bl-mixday">
+          <div className="bl-mixday-field">
+            <label>Mix day</label>
+            <input type="date" value={dayDate} onChange={(e) => handleDayDateChange(e.target.value)} />
+          </div>
+          <p className="bl-mixday-note">Bakes snap to the next two days and the run renames itself — e.g. <strong>{buildRunName(dayDate, slots.length ? Math.max(1, ...slots.map((s) => (s.sessions || []).length || 1)) : 2)}</strong>.</p>
         </div>
-        <p className="eb bl-eb-sec">RECIPES IN THIS RUN</p>
-        <div className="bl-runrows">
+      </div>
+      <div className="bl-panel">
+        <h3>Recipes & quantities — baker's %</h3>
+        <div className="bl-types">
           {types.map((t, ti) => {
-            const sm = plan.summaries[ti], on = (+t.loaves || 0) > 0;
+            const sm = plan.summaries[ti];
             return (
-              <div className="bl-runrow" data-k="runrow" key={ti}>
-                <div className="rr-top">
-                  <div className="rr-main"><InlineName as="b" value={t.name || "No recipe loaded"} onCommit={(v) => renameDraft(ti, v)} placeholder="Recipe name" /><span>{sm.loaves > 0 ? (sm.batchCount + (sm.batchCount === 1 ? " batch" : " batches") + " · " + (t.loafWeight || 0) + " g loaves") : "Not baking in this run"}</span></div>
-                  <span className={"rr-tag" + (on ? " on" : "")}>{on ? "Active" : "Off"}</span>
+              <div className="bl-type" key={ti}>
+                <div className="bl-card-hd">
+                  <span className="cardno">Recipe {ti + 1}</span>
+                  {types.length > 1 && <button className="bl-rmcard" title="Remove this recipe from the day" onClick={() => removeSlot(ti)}>× Remove</button>}
                 </div>
-                <div className="rr-ctl">
-                  <div className="rr-step">
-                    <button aria-label="Fewer loaves" data-f="rr-minus" onClick={() => setLoaves(ti, (+t.loaves || 0) - 1)}>−</button>
-                    <input className="n" type="number" min="0" aria-label="Loaves" data-f="rr-loaves" value={t.loaves} onChange={(e) => setLoaves(ti, e.target.value)} />
-                    <button aria-label="More loaves" data-f="rr-plus" onClick={() => setLoaves(ti, (+t.loaves || 0) + 1)}>+</button>
-                  </div>
-                  <button className="rr-edit" data-f="rr-edit" onClick={() => setSheetTi(ti)}>Edit recipe</button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-        <button className="bl-addrec" onClick={addSlot}>+ Add recipe</button>
-
-        {sheetTi !== null && types[sheetTi] && (() => {
-          const ti = sheetTi, t = types[ti], sm = plan.summaries[ti];
-          return (
-            <div className="bl-sheet-ov" data-k="recipesheet" onClick={() => setSheetTi(null)}>
-              <div className="bl-sheet" role="dialog" aria-label="Edit recipe" onClick={(e) => e.stopPropagation()}>
-                <div className="bl-sheet-hd"><b>Edit recipe</b><button className="bl-sheet-done" data-f="sheet-done" onClick={() => setSheetTi(null)}>Done</button></div>
-                <div className="bl-sheet-body"><div className="bl-type" key={ti}>
-
                 <div className="bl-rec-load">
-                  <div className="bl-rec-title">{t.name ? <InlineName value={t.name} onCommit={(v) => renameDraft(ti, v)} placeholder="Recipe name" /> : <em className="bl-rec-none">No recipe loaded</em>}</div>
+                  <div className="bl-rec-title">{t.name || <em className="bl-rec-none">No recipe loaded</em>}</div>
                   <select className="bl-loadsel-core" value={slots[ti].coreRecipeId || ""} onChange={(e) => { if (e.target.value) loadCoreRecipe(ti, e.target.value); }}>
                     <option value="">Load core recipe…</option>
                     {coreRecipes.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
@@ -4768,33 +4074,40 @@ export default function App() {
                     </div>
                   );
                 })()}
-                <div className="bl-subhead">Water · Salt</div>
-                <div className="bl-fixed">
-                  <div className="cell"><label>Water</label><div className="wrap"><input type="number" min="0" value={t.water} onChange={(e) => setFixed(ti, "water", e.target.value)} /><span className="pc">%</span></div></div>
-                  <div className="cell"><label>Salt</label><div className="wrap"><input type="number" min="0" value={t.salt} onChange={(e) => setFixed(ti, "salt", e.target.value)} /><span className="pc">%</span></div></div>
+                <div className="bl-rec-sessions">
+                  {(slots[ti].sessions || []).map((sess, si) => {
+                    const lv = sessionLoaves(slots[ti], si);
+                    const isMain = si === 0;
+                    const over = (slots[ti].sessions || []).slice(1).reduce((a, s) => a + Math.max(0, +(s.loaves) || 0), 0) > t.loaves;
+                    return (
+                      <div className={"bl-sess-row" + (isMain && over ? " over" : "")} key={sess.id}>
+                        <span className="ss-no">Bake {si + 1}{isMain ? " ←" : ""}</span>
+                        <input type="date" value={sess.date || todayISO()} onChange={(e) => setSlotSessionDate(ti, si, e.target.value)} />
+                        {isMain
+                          ? <span className="ss-lv-auto">{lv} loaves</span>
+                          : <><input className="n ss-lv" type="number" min="0" value={sess.loaves || 0} onChange={(e) => setSlotSessionLoaves(ti, si, e.target.value)} /><span className="ss-lvu">loaves</span><button className="ing-x" onClick={() => removeSlotSession(ti, si)}>×</button></>
+                        }
+                      </div>
+                    );
+                  })}
+                  <button className="bl-addrow" onClick={() => addSlotSession(ti)}>+ Bake session</button>
                 </div>
-
-                
-                <HydrationLine t={t} onSetWater={(w) => setFixed(ti, "water", w)} />
-<div className="bl-subhead">Inclusions</div>
-                {t.inclusions.length === 0 && <div className="ing-empty">No inclusions</div>}
-                {t.inclusions.map((f, idx) => (
-                  <div className="ing-row" key={f.id}>
-                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => setIncName(ti, idx, v)} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
-                    <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => setIncPct(ti, idx, e.target.value)} /><em>%</em></div>
-                    <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => setIncWater(ti, idx, e.target.value)} /><em>% water</em></div>
-                    <span className="when-end">
-                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => setIncScaldLiq(ti, idx, e.target.value)} /><em>% liquid</em></span>}
-                      <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} folds={Math.floor(+params.folds || 0)} onChange={(v) => setIncWhen(ti, idx, v)} />
-                      <button className="ing-x" title="Remove inclusion" onClick={() => removeInc(ti, idx)}>×</button>
-                    </span>
+                {types.length > 1 && (
+                  <div className="bl-orders">
+                    <div><label>Mix order</label>
+                      <select value={t.mixOrder || ti + 1} onChange={(e) => setMixOrder(ti, Number(e.target.value))}>
+                        {types.map((_, k) => <option key={k} value={k + 1}>{k + 1}</option>)}
+                      </select>
+                    </div>
+                    <div><label>Bake order</label>
+                      <select value={t.bakeOrder || ti + 1} onChange={(e) => setBakeOrder(ti, Number(e.target.value))}>
+                        {types.map((_, k) => <option key={k} value={k + 1}>{k + 1}</option>)}
+                      </select>
+                    </div>
                   </div>
-                ))}
-                <button className="bl-add" onClick={() => addInc(ti)}>+ Inclusion</button>
+                )}
 
-                
-                <details className="bl-adv" data-k="sheetadv"><summary>More settings <span>flours, levain, liquids, scald, bake dates, container</span></summary>
-<div className="bl-subhead">Flours · main flour balances to 100%</div>
+                <div className="bl-subhead">Flours · main flour balances to 100%</div>
                 {t.flours.map((f, idx) => (
                   <div className="ing-row" key={f.id}>
                     <IngredientInput className="ing-name" value={f.name} onCommit={(v) => setFlourName(ti, idx, v)} placeholder={"Flour " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} />
@@ -4805,6 +4118,12 @@ export default function App() {
                   </div>
                 ))}
                 <button className="bl-add" onClick={() => addFlour(ti)}>+ Flour</button>
+
+                <div className="bl-subhead">Water · Salt</div>
+                <div className="bl-fixed">
+                  <div className="cell"><label>Water</label><div className="wrap"><input type="number" min="0" value={t.water} onChange={(e) => setFixed(ti, "water", e.target.value)} /><span className="pc">%</span></div></div>
+                  <div className="cell"><label>Salt</label><div className="wrap"><input type="number" min="0" value={t.salt} onChange={(e) => setFixed(ti, "salt", e.target.value)} /><span className="pc">%</span></div></div>
+                </div>
 
                 <div className="bl-subhead bl-lev-sh">Levain <span className="bl-lev-starter">◆ {t.levSeedName || starter.name}</span></div>
                 <div className="bl-lev-section">
@@ -4857,40 +4176,24 @@ export default function App() {
                   </div>
                 ))}
                 <button className="bl-add" data-f="add-liq" onClick={() => addLiq(ti)}>+ Liquid</button>
+                <HydrationLine t={t} onSetWater={(w) => setFixed(ti, "water", w)} />
                 <ScaldEditor t={t} onPatch={(p) => setDraft(ti, p)} buf={{ on: !!t.scaldBuf, pct: t.scaldBufPct ?? SCALD_BUF_DEFAULT, onToggle: () => patchSlot(ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf })), onPct: (v) => patchSlot(ti, (sl) => ({ ...sl, scaldBufPct: v })) }} />
 
-                <div className="bl-rec-sessions">
-                  {(slots[ti].sessions || []).map((sess, si) => {
-                    const lv = sessionLoaves(slots[ti], si);
-                    const isMain = si === 0;
-                    const over = (slots[ti].sessions || []).slice(1).reduce((a, s) => a + Math.max(0, +(s.loaves) || 0), 0) > t.loaves;
-                    return (
-                      <div className={"bl-sess-row" + (isMain && over ? " over" : "")} key={sess.id}>
-                        <span className="ss-no">Bake {si + 1}{isMain ? " ←" : ""}</span>
-                        <input type="date" value={sess.date || todayISO()} onChange={(e) => setSlotSessionDate(ti, si, e.target.value)} />
-                        {isMain
-                          ? <span className="ss-lv-auto">{lv} loaves</span>
-                          : <><input className="n ss-lv" type="number" min="0" value={sess.loaves || 0} onChange={(e) => setSlotSessionLoaves(ti, si, e.target.value)} /><span className="ss-lvu">loaves</span><button className="ing-x" onClick={() => removeSlotSession(ti, si)}>×</button></>
-                        }
-                      </div>
-                    );
-                  })}
-                  <button className="bl-addrow" onClick={() => addSlotSession(ti)}>+ Bake session</button>
-                </div>
-                {types.length > 1 && (
-                  <div className="bl-orders">
-                    <div><label>Mix order</label>
-                      <select value={t.mixOrder || ti + 1} onChange={(e) => setMixOrder(ti, Number(e.target.value))}>
-                        {types.map((_, k) => <option key={k} value={k + 1}>{k + 1}</option>)}
-                      </select>
-                    </div>
-                    <div><label>Bake order</label>
-                      <select value={t.bakeOrder || ti + 1} onChange={(e) => setBakeOrder(ti, Number(e.target.value))}>
-                        {types.map((_, k) => <option key={k} value={k + 1}>{k + 1}</option>)}
-                      </select>
-                    </div>
+                <div className="bl-subhead">Inclusions</div>
+                {t.inclusions.length === 0 && <div className="ing-empty">No inclusions</div>}
+                {t.inclusions.map((f, idx) => (
+                  <div className="ing-row" key={f.id}>
+                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => setIncName(ti, idx, v)} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
+                    <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => setIncPct(ti, idx, e.target.value)} /><em>%</em></div>
+                    <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => setIncWater(ti, idx, e.target.value)} /><em>% water</em></div>
+                    <span className="when-end">
+                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => setIncScaldLiq(ti, idx, e.target.value)} /><em>% liquid</em></span>}
+                      <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} folds={Math.floor(+params.folds || 0)} onChange={(v) => setIncWhen(ti, idx, v)} />
+                      <button className="ing-x" title="Remove inclusion" onClick={() => removeInc(ti, idx)}>×</button>
+                    </span>
                   </div>
-                )}
+                ))}
+                <button className="bl-add" onClick={() => addInc(ti)}>+ Inclusion</button>
 
                 <div className="bl-subhead">Proofing container</div>
                 <div className="bl-shape" data-k="container">
@@ -4906,17 +4209,11 @@ export default function App() {
                   </>) : <span style={{ opacity: .6 }}>0 loaves — type inactive</span>}
                 </div>
                 <button className="bl-remix-btn" onClick={() => remixRecipe(ti)} title="Save current adjustments as a dated remix in the Recipe Builder">Remix →</button>
-              
-                </details>
-                </div></div>
-                <div className="bl-sheet-ft">
-                  <button className="bl-sheet-rm" data-f="sheet-remove" disabled={types.length <= 1} onClick={() => { removeSlot(ti); setSheetTi(null); }}>Remove from run</button>
-                  <button className="bl-sheet-done" onClick={() => setSheetTi(null)}>Done</button>
-                </div>
               </div>
-            </div>
-          );
-        })()}
+            );
+          })}
+        </div>
+        <button className="bl-addrec" onClick={addSlot}>+ Add another recipe</button>
 
         <div className="bl-cap bl-equip" data-k="equipcard">
           <div className="eq-pick">
@@ -4943,11 +4240,6 @@ export default function App() {
         </div>
       </div>
 
-      <div className="bl-trows">
-        <button className="bl-trow" data-f="row-timing" onClick={() => setShowTiming((v) => !v)}><div><b>Cycle timing</b><span>Mix {fmtClock(startMin)} · one cycle {fmtDur(cycleMin)}</span></div><i className={showTiming ? "open" : ""} aria-hidden="true">›</i></button>
-        <button className="bl-trow" data-f="row-schedule" onClick={() => setShowTiming((v) => !v)}><div><b>Schedule overview</b><span>{collisionCount > 0 ? collisionCount + " step(s) collide" : "No collisions"} · {plan.list.length} batch{plan.list.length === 1 ? "" : "es"}</span></div><i className={showTiming ? "open" : ""} aria-hidden="true">›</i></button>
-      </div>
-      {showTiming && (<>
       {/* ---------- SETUP + CHART ---------- */}
       <div className="bl-grid">
         <div>
@@ -5023,97 +4315,20 @@ export default function App() {
         </div>
       </div>
       </>)}
-      </>)}
 
       {/* ---------- TAB 2: PREP & SHOPPING ---------- */}
-      {tab === "prep" && (() => {
-        const stOf = (k) => prepStatus[k] || "";
-        const cycle = (k) => setPrepStatus((pr) => { const cur = pr[k] || ""; const nx = cur === "" ? "have" : cur === "have" ? "buy" : ""; const n = { ...pr }; if (nx) n[k] = nx; else delete n[k]; return n; });
-        const src = prepShow === "all" ? report.ingList : (report.perTiList[prepShow] || []);
-        const items = src.filter((x) => !SHOP_SKIP.test(x.name));
-        const nBuy = items.filter((x) => stOf(x.key) === "buy").length, nCheck = items.filter((x) => stOf(x.key) === "").length, nHave = items.filter((x) => stOf(x.key) === "have").length;
-        const shown = items.filter((x) => prepFilter === "all" || (prepFilter === "buy" && stOf(x.key) === "buy") || (prepFilter === "check" && stOf(x.key) === ""));
-        const groupOfItem = (x) => (x.cat === "flour" ? "FLOUR" : x.cat === "inc" ? "INCLUSIONS" : "OTHER");
-        const groups = ["FLOUR", "INCLUSIONS", "OTHER"].map((g) => [g, shown.filter((x) => groupOfItem(x) === g)]).filter((g) => g[1].length);
-        const stLabel = { "": "Check", have: "On hand", buy: "Buy" };
-        const waiting = buySnap.length;
-        const runTypes = types.map((t, ti) => ({ t, ti })).filter((x) => (+x.t.loaves || 0) > 0);
-        return (
-        <div className="bl-prep" data-k="prep2">
-          {scaldPrep.length > 0 && (<>
-            <p className="eb bl-eb-sec">MAKE AHEAD</p>
-            {scaldPrep.map((p) => (
-              <div className="pp-card" key={p.ti} data-k="scaldprep">
-                <div className="pp-top"><div><b>{p.name}</b><span>{!p.flourOn ? "Pour boiling liquid over, cover, cool" : p.method === "poured" ? "Pour boiling liquid over, mix" : "Cook to " + showTemp(65) + ", stirring"}</span></div><span className="pp-when">Night before</span></div>
-                <div className="pp-cells">
-                  {[p.fl > 0 ? { l: p.flourName, g: p.fl } : null, ...p.ex.map((x) => ({ l: x.name, g: x.g })), { l: p.liquidName, g: p.lq }].filter(Boolean).map((c, i) => <div key={i}><span>{c.l}</span><b>{fmtG(c.g)} g</b></div>)}
-                  {p.k > 1 && <div><span>Goes in the dough</span><b>{fmtG(p.dough)} g</b></div>}
-                </div>
-                {p.flourOn && <label className="sc-pct" data-k="scaldpctprep"><span>Scald flour</span><ScaldPctSelect dataF="scaldPctPrep" value={p.pctFlour} onChange={(v) => setDraft(p.ti, { scaldPct: v })} /><span>of total flour</span></label>}
-                <label className="pp-check" data-k="scaldbuf">
-                  <input type="checkbox" data-f="scaldBuf" checked={p.on} onChange={() => patchSlot(p.ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf }))} />
-                  <span>Add buffer for pot loss</span>
-                  {p.on && <span className="lbuffer-pct"><input type="number" data-f="scaldBufPct" min="0" step="0.5" value={p.pct ?? SCALD_BUF_DEFAULT} onChange={(e) => patchSlot(p.ti, (sl) => ({ ...sl, scaldBufPct: e.target.value }))} /><span>%</span></span>}
-                </label>
-              </div>
-            ))}
-          </>)}
-
-          <div className="pp-cols">
-            <div className="pp-main">
-              <p className="eb bl-eb-sec">SHOPPING LIST</p>
-              <div className="pp-chips" role="group" aria-label="Filter">
-                <button className={prepFilter === "all" ? "on" : ""} data-f="pf-all" onClick={() => setPrepFilter("all")}>All {items.length}</button>
-                <button className={prepFilter === "buy" ? "on" : ""} data-f="pf-buy" onClick={() => setPrepFilter("buy")}>Buy {nBuy}</button>
-                <button className={prepFilter === "check" ? "on" : ""} data-f="pf-check" onClick={() => setPrepFilter("check")}>Check {nCheck}</button>
-              </div>
-              {items.length === 0 && <div className="bl-emptytab">No ingredients yet. Add loaves on Plan.</div>}
-              {groups.length > 0 && (
-                <div className="pp-list">
-                  {groups.map(([g, xs]) => (
-                    <div key={g}>
-                      <div className="pp-gh">{g}</div>
-                      {xs.map((x) => {
-                        const k = stOf(x.key);
-                        return (
-                          <div className="pp-li" key={x.key} data-item={x.name}>
-                            <button className={"pp-st " + (k || "check")} data-f="pp-st" aria-label={x.name + ": " + stLabel[k] + ". Tap to change."} onClick={() => cycle(x.key)}>
-                              {k === "have" && <svg width="22" height="22" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true"><path d="M4 9.5l3.5 3.5L14 5.5" /></svg>}
-                              {k === "buy" && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M5 8h14l-1.5 11h-11z" /><path d="M9 8a3 3 0 016 0" /></svg>}
-                            </button>
-                            <span className="pp-nm">{x.name}{eggCount(x.name, x.g) ? <em> · {eggCount(x.name, x.g)}</em> : null}</span>
-                            <span className="pp-qt"><b>{fmtWt(x.g)}</b><i className={"pp-sl " + (k || "check")}>{stLabel[k]}</i></span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {items.length > 0 && groups.length === 0 && <div className="bl-emptytab">Nothing in this filter.</div>}
-            </div>
-            <div className="pp-side">
-              <div className="pp-dark"><span>This run needs</span><b>{nBuy} to buy</b><em>{nCheck} still to check · {nHave} on hand</em></div>
-              <button className="pp-link" data-f="open-shop" onClick={() => goHomeTab("shop")}><span>{waiting} {waiting === 1 ? "item" : "items"} waiting in Shop</span><b>Open Shop</b></button>
-              {runTypes.length > 1 && (<>
-                <p className="eb bl-eb-sec">SHOW LIST FOR</p>
-                {[["all", "All recipes", "Add them together"], ...runTypes.map((x) => [String(x.ti), x.t.name || "Recipe", "Show list for this recipe"])].map(([k, nm, sub]) => (
-                  <button key={k} className={"pp-pick" + (String(prepShow) === k ? " on" : "")} data-f={"ps-" + k} onClick={() => setPrepShow(k === "all" ? "all" : Number(k))}><span><b>{nm}</b><i>{String(prepShow) === k ? "Showing now" : sub}</i></span></button>
-                ))}
-              </>)}
-            </div>
+      {tab === "prep" && (
+        <div className="bl-panel">
+          <h3>Prep &amp; shopping — production-week snapshot</h3>
+          <div className="bl-rep-stats">
+            <div className="bl-rep-stat"><div className="v">{report.totalLoaves}</div><div className="l">Loaves</div></div>
+            <div className="bl-rep-stat"><div className="v">{plan.list.length}</div><div className="l">Batches</div></div>
+            <div className="bl-rep-stat"><div className="v">{fmtKg(report.totalDough)}</div><div className="l">Total dough</div></div>
+            <div className="bl-rep-stat"><div className="v">{fmtClock(startMin)}</div><div className="l">First start</div></div>
+            <div className="bl-rep-stat"><div className="v">{fmtClock(startMin + lastEnd)}</div><div className="l">Shaping done</div></div>
+            <div className="bl-rep-stat"><div className="v">{fmtDur(totalActiveMin)}</div><div className="l">Hands-on</div></div>
           </div>
-
-          <details className="bl-adv" data-k="prepmore"><summary>Run details <span>totals, dough buffer, stock, vessels, bake notes</span></summary>
-            {<div className="bl-rep-stats">
-                        <div className="bl-rep-stat"><div className="v">{report.totalLoaves}</div><div className="l">Loaves</div></div>
-                        <div className="bl-rep-stat"><div className="v">{plan.list.length}</div><div className="l">Batches</div></div>
-                        <div className="bl-rep-stat"><div className="v">{fmtKg(report.totalDough)}</div><div className="l">Total dough</div></div>
-                        <div className="bl-rep-stat"><div className="v">{fmtClock(startMin)}</div><div className="l">First start</div></div>
-                        <div className="bl-rep-stat"><div className="v">{fmtClock(startMin + lastEnd)}</div><div className="l">Shaping done</div></div>
-                        <div className="bl-rep-stat"><div className="v">{fmtDur(totalActiveMin)}</div><div className="l">Hands-on</div></div>
-                      </div>}
-            {<><div className="bl-dbuf">
+          <div className="bl-dbuf">
             <label className="bl-dbuf-tog"><input type="checkbox" checked={doughBuffer} onChange={(e) => setDoughBuffer(e.target.checked)} /><span>Dough buffer — mix extra to cover bowl / bench loss</span></label>
             {doughBuffer && <span className="bl-dbuf-pct"><input type="number" min="0" max="25" step="0.5" value={doughBufferPct} onChange={(e) => setDoughBufferPct(Math.max(0, Math.min(25, Number(e.target.value) || 0)))} /><em>%</em></span>}
             {doughBuffer && (() => {
@@ -5122,7 +4337,7 @@ export default function App() {
               return over.length > 0 ? <div className="bl-dbuf-warn">Over the {flourMode ? fmtKg(mixerFlourCapG) + " flour limit" : fmtKg(maxBatch) + " mixer"} at this buffer: {over.join(" · ")} — trim the buffer or split the batch.</div> : null;
             })()}
           </div>
-          {modules.pantry && <div className="bl-card sc-card" data-k="stock">
+          <div className="bl-card sc-card" data-k="stock">
             <div className="ch">Stock check <span className="ch-sub">this run vs your Pantry counts</span></div>
             {pantry.length === 0 ? (
               <div className="sc-empty">Nothing in the Pantry yet, so there’s nothing to check. <button className="pt-link" onClick={goPantry}>Open Pantry</button></div>
@@ -5149,8 +4364,26 @@ export default function App() {
                 </>);
               })()}
             </>)}
-          </div>}</>}
-            <div className="bl-rep-grid">
+          </div>
+          {scaldPrep.length > 0 && (
+            <div className="bl-card sc-card" data-k="scaldprep">
+              <div className="ch">Make ahead — scalds <span className="ch-sub">cook, cool, then fold into the mix</span></div>
+              {scaldPrep.map((p) => (
+                <div className="sc-row ok" key={p.ti}>
+                  <span className="sc-name">{p.name}</span>
+                  <span className="sc-nums">{[p.fl > 0 ? fmtG(p.fl) + " g " + p.flourName : null, ...p.ex.map((x) => fmtG(x.g) + " g " + x.name), fmtG(p.lq) + " g " + p.liquidName.toLowerCase()].filter(Boolean).join(" + ")}{p.k > 1 ? " · " + fmtG(p.dough) + " g goes in the dough" : ""}</span>
+                  <span className="sc-flag">{!p.flourOn ? "pour boiling liquid over, cover, cool" : p.method === "poured" ? "pour boiling liquid over, mix" : "cook to " + showTemp(65) + ", stirring"}</span>
+                  {p.flourOn && <label className="sc-pct" data-k="scaldpctprep"><span>Scald flour</span><ScaldPctSelect dataF="scaldPctPrep" value={p.pctFlour} onChange={(v) => setDraft(p.ti, { scaldPct: v })} /><span>of total flour</span></label>}
+                  <label className="sc-buf" data-k="scaldbuf">
+                    <input type="checkbox" data-f="scaldBuf" checked={p.on} onChange={() => patchSlot(p.ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf }))} />
+                    <span>Buffer — pot loss</span>
+                    {p.on && <span className="lbuffer-pct"><input type="number" data-f="scaldBufPct" min="0" step="0.5" value={p.pct ?? SCALD_BUF_DEFAULT} onChange={(e) => patchSlot(p.ti, (sl) => ({ ...sl, scaldBufPct: e.target.value }))} /><span>%</span></span>}
+                  </label>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="bl-rep-grid">
             <div className="bl-card">
               <div className="ch">Ingredients to have on hand</div>
               {report.ingList.length === 0 ? <div className="bl-line"><span className="nm" style={{ opacity: .6 }}>No ingredients yet</span></div> : (() => {
@@ -5190,167 +4423,188 @@ export default function App() {
             ))}
           </div>
           <div className="bl-note">Vessel size assumes ~{BULK_HEADROOM}× dough volume for bulk expansion plus hand-mixing room, at ~{DOUGH_DENSITY} g/mL dough density — both adjustable. Levain total is what you’ll need to build ahead. Banneton counts assume one per loaf with no reuse across staggered proofs.</div>
-          </details>
-          <div className="pp-cont"><button className="bl-sheet-done" data-f="to-levain" onClick={() => goTab("levain")}>Continue to Levain</button></div>
         </div>
-        );
-      })()}
+      )}
 
       {/* ---------- TAB 3: LEVAIN ---------- */}
-      {tab === "levain" && (() => {
-        const nth = (gi) => { const ti = plan.list[gi].ti; const all = plan.list.map((b, i) => ({ b, i })).filter((x) => x.b.ti === ti); return all.length > 1 ? " " + (all.findIndex((x) => x.i === gi) + 1) : ""; };
-        const mixName = (gi) => (types[plan.list[gi].ti].name || "Recipe") + nth(gi);
-        const buildOf = (gi) => levainPlan.builds.findIndex((bd) => bd.items.some((x) => x.gi === gi));
-        const setComb = (gi, v) => setLevComb((c) => {
-          const n = { ...c };
-          const clear = (g) => { if (n[g] === "below" && n[g + 1] === "above") { delete n[g]; delete n[g + 1]; } else if (n[g] === "above" && n[g - 1] === "below") { delete n[g]; delete n[g - 1]; } else delete n[g]; };
-          clear(gi);
-          if (v === "below" && gi + 1 < plan.list.length) { clear(gi + 1); n[gi] = "below"; n[gi + 1] = "above"; }
-          if (v === "above" && gi > 0) { clear(gi - 1); n[gi] = "above"; n[gi - 1] = "below"; }
-          return n;
-        });
-        const combVal = (gi) => (levComb[gi] === "below" && levComb[gi + 1] === "above") ? "below" : (levComb[gi] === "above" && levComb[gi - 1] === "below") ? "above" : "none";
-        const cards = [];
-        levainPlan.builds.forEach((bd, bi) => {
-          const inner = bd.items.slice().sort((a, b) => a.gi - b.gi).map((it) => {
-            const gi = it.gi, last = gi === plan.list.length - 1, first = gi === 0, v = combVal(gi);
-            return (
-              <div className="lv-mix" key={gi} data-k="levmix">
-                <div className="lv-top"><b>{mixName(gi)}</b><span className="lv-tag">{types[plan.list[gi].ti].levSeedName || starter.name}</span></div>
-                <div className="lv-sub"><span>Levain {bi + 1}</span><b>{fmtG(it.levW + (it.lsgW || 0))} g</b></div>
-                <label className="lv-sel"><span>Combine with</span>
-                  <select data-f={"comb-" + gi} value={v} onChange={(e) => setComb(gi, e.target.value)}>
-                    <option value="none">None</option>
-                    {!first && <option value="above">{"Above · " + mixName(gi - 1)}</option>}
-                    {!last && <option value="below">{"Below · " + mixName(gi + 1)}</option>}
-                  </select>
-                </label>
-                {last && <p className="lv-hint">Last in the stack, so there is no Below.</p>}
-              </div>
-            );
-          });
-          cards.push(bd.items.length > 1
-            ? <div className="lv-group" key={bi} data-k="levgroup"><div className="lv-gh"><span>LEVAIN {bi + 1} · combined</span><b>{fmtG(bd.M + (bd.sugarL || 0))} g</b></div>{inner}</div>
-            : <React.Fragment key={bi}>{inner}</React.Fragment>);
-        });
-        return (
-        <div className="bl-levain2" data-k="levain2">
-          {levainPlan.builds.length === 0 ? (
-            <div className="bl-emptytab">Set loaf counts on Plan to see the levain builds.</div>
-          ) : (
-            <div className="lv-cols">
-              <div className="lv-left">
-                <p className="eb bl-eb-sec">MIXES, IN ORDER</p>
-                <p className="lv-hint">Combine neighbouring mixes to feed them from one levain build.</p>
-                {cards}
-              </div>
-              <div className="lv-right">
-                <p className="eb bl-eb-sec">LEVAIN BUILDS</p>
-                {levainPlan.builds.map((bd, bi) => {
-                  const need = bd.items.reduce((a, x) => a + x.levW + (x.lsgW || 0), 0);
-                  const buf = (bd.M + (bd.sugarL || 0)) - need;
-                  return (
-                    <div className="lv-build" key={bi} data-k="levbuild">
-                      <p className="lv-bt">{"Levain " + (bi + 1) + " · " + (types[bd.ti].levSeedName || starter.name)}</p>
-                      <p className="lv-big">{fmtG(bd.M + (bd.sugarL || 0))} g</p>
-                      <p className="lv-bs">{bd.buffered ? fmtG(need) + " g needed + " + fmtG(buf) + " g buffer" : "For " + bd.items.slice().sort((a, b) => a.gi - b.gi).map((x) => mixName(x.gi)).join(" and ")}</p>
-                      <label className="lv-buf lbuffer-tog"><input type="checkbox" data-f="levBufTab" checked={bd.buffered} onChange={() => toggleLevBuffer(bd.key)} /><span>Buffer for spillage and bucket loss</span>
-                        {bd.buffered && <span className="lbuffer-pct"><input type="number" min="0" step="0.5" value={levBufferPct[bd.key] ?? 2} onChange={(e) => setLevBufferPct((r) => ({ ...r, [bd.key]: e.target.value }))} /><span>%</span></span>}
-                      </label>
-                      <div className="lv-rows lmix">
-                        <div className="lv-r ing"><span>{types[bd.ti].levSeedName || "Mature starter"}</span><span>{fmtG(bd.seedL)} g</span></div>
-                        <div className="lv-r ing"><span>Flour</span><span>{fmtG(bd.flourL)} g</span></div>
-                        <div className="lv-r ing"><span>Water</span><span>{fmtG(bd.waterL)} g</span></div>
-                        {bd.sugarL > 0 && <div className="lv-r ing" data-k="levsugarrow"><span>{bd.sugarName}</span><span>{fmtG(bd.sugarL)} g</span></div>}
-                        <div className="lv-r" data-k="levfinish"><span>Finished levain</span><b>{Math.round(bd.finishHyd * 10) / 10}% (seed {bd.seedHyd}%)</b></div>
-                        <div className="lv-r ing tot"><span>Total levain{bd.buffered ? " · +" + bd.bufPct + "%" : ""}</span><span>{fmtG(bd.M + (bd.sugarL || 0))} g</span></div>
-                      </div>
-                      {bd.wetSeed && <div className="lv-warn" data-k="levwet">The seed ({bd.seedHyd}%) is wetter than the {bd.H}% target, so no water is added and the levain finishes at {Math.round(bd.finishHyd * 10) / 10}%.</div>}
-                    </div>
-                  );
-                })}
-                <button className="pf2-link" data-f="levain-settings" onClick={() => { lastLib.current = "starter"; setHomeTab("starter"); setView("home"); }}><span><b>Levain settings</b><small>{starter.name} · {starter.refHyd}% hydration. Edit on Starters</small></span><i aria-hidden="true">›</i></button>
+      {tab === "levain" && (
+        <div className="bl-panel">
+          <h3>Levain — build timing &amp; recipe</h3>
+          <div className="bl-cond">
+            <div className="bl-field2"><label>Ambient / flour temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(ambientTemp))} onChange={(e) => setAmbientTemp(uToC(Number(e.target.value) || 0))} /></div>
+            <div className="bl-field2"><label>Mature starter temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(starterTemp))} onChange={(e) => setStarterTemp(uToC(Number(e.target.value) || 0))} /></div>
+            <div className="bl-feedmode">
+              <label>Feed timing</label>
+              <div className="bl-unittoggle">
+                <button className={feedMode === "auto" ? "on" : ""} onClick={() => setFeedMode("auto")}>Auto</button>
+                <button className={feedMode === "manual" ? "on" : ""} onClick={() => setFeedMode("manual")}>I'll pick</button>
               </div>
             </div>
+            <div className="bl-feedmode">
+              <label>Builds</label>
+              <label className="bl-levcombine"><input type="checkbox" checked={levCombine} onChange={(e) => setLevCombine(e.target.checked)} /><span>Combine into one</span></label>
+            </div>
+            <div className="bl-feedmode">
+              <label>Calibration</label>
+              <button className={"bl-calbtn" + (showCal ? " on" : "")} onClick={() => setShowCal((v) => !v)}>{showCal ? "Hide" : "Calibrate"}</button>
+            </div>
+            {feedMode === "manual" && (
+              <div className="bl-field2"><label>Feed at</label><input type="time" value={feedTime} onChange={(e) => setFeedTime(e.target.value)} /></div>
+            )}
+            <div className="bl-feed">
+              <span>Feed all levains at</span>
+              <b>{fmtClock(startMin + levainPlan.feedOff)}</b>
+              {levainPlan.feedOff < 0 && <em>night before</em>}
+              {feedMode === "manual" && <em className="autoref">auto would be {fmtClock(startMin + levainPlan.autoFeed)}</em>}
+            </div>
+          </div>
+
+          {feedMode === "manual" && (
+            <div className="bl-recalhint">Pick when you actually want to feed — the app sets each levain's water temp (colder = peaks later) so the first one is ripe right when your mix day starts. A cold starter lets the water run warmer. The earliest-needed levain caps how late you can feed; later builds get the coldest water.</div>
           )}
-          <div className="pp-cont"><button className="bl-sheet-done" data-f="to-mix" onClick={() => goTab("build")}>Continue to Mix</button></div>
+
+          {showCal && (
+          <div className="bl-inoccal">
+            <div className="bl-inoccal-hd">How inoculation affects timing — calibrate from a test</div>
+            <div className="bl-inoccal-rows">
+              <div className="ic-row"><span className="ic-lab">Test A</span><input type="number" min="0" value={inocCal[0].inoc} onChange={(e) => setCal(0, "inoc", e.target.value)} /><span className="ic-mid">% seed → peaked in</span><input type="number" min="0" step="0.25" value={inocCal[0].hrs} onChange={(e) => setCal(0, "hrs", e.target.value)} /><span className="ic-mid">h</span></div>
+              <div className="ic-row"><span className="ic-lab">Test B</span><input type="number" min="0" value={inocCal[1].inoc} onChange={(e) => setCal(1, "inoc", e.target.value)} /><span className="ic-mid">% seed → peaked in</span><input type="number" min="0" step="0.25" value={inocCal[1].hrs} onChange={(e) => setCal(1, "hrs", e.target.value)} /><span className="ic-mid">h</span></div>
+            </div>
+            <div className={"ic-derived" + (inocResp.valid ? "" : " est")}>{inocResp.valid ? `→ each time you halve the seed, the levain runs about ${Math.round(inocResp.hrs * 10) / 10} h slower` : "→ enter two real builds at the same temperature to calibrate (using a 1.5 h estimate until then)"}</div>
+          </div>
+          )}
+
+          {types.map((t, ti) => (plan.summaries[ti].loaves > 0 ? (
+            <div className="bl-levread" key={ti}>
+              <span className="lr-nm">{t.name}</span>
+              <span className="lr-spec">{t.levInoc ?? 10}% seed · {t.levHyd ?? 80}% hyd{(t.levWhole ?? 0) > 0 ? ` · ${t.levWhole}% whole` : ""} · ref {showTemp(t.levRefTemp ?? 24)} / {t.levBuildHrs ?? 5}h</span>
+              {t.levExpNote ? <span className="lr-exp">{t.levExpNote}</span> : null}
+            </div>
+          ) : null))}
+          <div className="bl-note" style={{ marginTop: 0 }}>Levain parameters live on each recipe card in <b>Plan</b>. This tab is read-only output: it solves feed time, water temp and the build recipe from those parameters and {starter.name}'s calibration.</div>
+
+          {levainPlan.builds.length === 0 ? (
+            <div className="bl-emptytab">Set loaf counts in Planning to schedule levain builds.</div>
+          ) : (
+            <div className="bl-levbuilds">
+              {levainPlan.builds.map((bd, i) => {
+                const tooCold = !bd.retarded && (bd.Tlev < 2 || bd.Twater < 1);
+                const slowZone = !bd.retarded && !tooCold && bd.Tlev < 10;
+                const tooWarm = !bd.retarded && (bd.Tlev > 30 || bd.Twater > 45);
+                const serves = bd.items.map((x) => "B" + (x.gi + 1)).join(", ");
+                return (
+                  <div className={"bl-levcard" + (tooCold || tooWarm || bd.retardLate ? " warn" : "") + (slowZone ? " caution" : "") + (bd.retarded ? " retarded" : "")} key={i}>
+                    <div className="lh">
+                      <span className="nm">{bd.name} levain</span>
+                      <span className="sv">serves {serves}</span>
+                      <label className="lretard"><input type="checkbox" checked={bd.retarded} onChange={() => toggleRetard(bd.key)} /> cold retard</label>
+                    </div>
+                    <div className="lwater"><span className="wt">{showTemp(bd.Twater)}</span><span className="wl">build water temp{bd.retarded ? " · then fridge" : ""}</span></div>
+                    <div className="lrows">
+                      <div className="lrow"><span>Feed</span><b>{fmtClock(startMin + levainPlan.feedOff)}</b></div>
+                      <div className="lrow"><span>{bd.retarded ? "Peaks" : "Peak by"}</span><b>{fmtClock(startMin + bd.peakOff)}</b>{!bd.retarded && bd.holdMin > 0 ? <em> · hold {fmtDur(bd.holdMin)}</em> : null}</div>
+                      {bd.retarded && <div className="lrow retardrow"><span>❄ Retard</span><b>{fmtDur(bd.retardHold)}</b><em> → mix {fmtClock(startMin + bd.targetPeak)}</em></div>}
+                      <div className="lrow"><span>Build time</span><b>{fmtDur(bd.retarded ? bd.baseAdjMin : bd.desired)}</b></div>
+                      <div className="lrow"><span>Seed {Math.round(bd.I * 10) / 10}% → @ref</span><b>{fmtDur(bd.baseAdjMin)}</b></div>
+                      <div className="lrow"><span>Levain temp</span><b>~{showTemp(bd.Tlev)}</b></div>
+                      <div className="lrow" data-k="levfinish"><span>Finished levain</span><b>{Math.round(bd.finishHyd * 10) / 10}% (seed {bd.seedHyd}%)</b></div>
+                      {bd.wetSeed && <div className="eq-warn" data-k="levwet">The seed ({bd.seedHyd}%) is wetter than the {bd.H}% target, so no water is added and the levain finishes at {Math.round(bd.finishHyd * 10) / 10}%.</div>}
+                    </div>
+                    <div className="lmix">
+                      <div className="ing"><span>{types[bd.ti].levSeedName || "Mature starter"}</span><span>{fmtG(bd.seedL)} g</span></div>
+                      <div className="ing"><span>Flour</span><span>{fmtG(bd.flourL)} g</span></div>
+                      <div className="ing"><span>Water</span><span>{fmtG(bd.waterL)} g</span></div>
+                      {bd.sugarL > 0 && <div className="ing" data-k="levsugarrow"><span>{bd.sugarName}</span><span>{fmtG(bd.sugarL)} g</span></div>}
+                      <div className="lbuffer">
+                        <label className="lbuffer-tog"><input type="checkbox" checked={bd.buffered} onChange={() => toggleLevBuffer(bd.key)} /><span>Buffer — spillage / bucket loss</span></label>
+                        {bd.buffered && <span className="lbuffer-pct"><input type="number" min="0" step="0.5" value={levBufferPct[bd.key] ?? 2} onChange={(e) => setLevBufferPct((r) => ({ ...r, [bd.key]: e.target.value }))} /><span>%</span></span>}
+                      </div>
+                      <div className="ing tot"><span>Total levain{bd.buffered ? " · +" + bd.bufPct + "%" : ""}</span><span>{fmtG(bd.M + (bd.sugarL || 0))} g</span></div>
+                    </div>
+                    {bd.retarded && bd.retardLate && <div className="lwarn">⚠ Even at room temp this peaks after the mix — it won't be ready in time. Feed earlier.</div>}
+                    {bd.retarded && !bd.retardLate && <div className="lretardnote">Built at normal temp to peak, then held cold to preserve it until mix — no extreme water or seed needed.</div>}
+                    {tooCold && <div className="lwarn">⚠ Needs a near-freezing build to peak this late. Feed earlier, or tick <b>cold retard</b> to build normally and fridge-hold it instead.</div>}
+                    {!tooCold && tooWarm && <div className="lwarn">⚠ Feed time is too late for this build — it would need a hot levain ({showTemp(bd.Tlev)}). Feed earlier.</div>}
+                    {!tooCold && !tooWarm && slowZone && <div className="lcaution">Below ~10°C the doubling-per-10°C model gets loose — calibrate it, or tick <b>cold retard</b> to sidestep the cold build entirely.</div>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {levainPlan.builds.length > 0 && (() => {
+            const blds = levainPlan.builds;
+            const minOff = Math.min(levainPlan.feedOff, ...blds.map((b) => levainPlan.feedOff));
+            const maxOff = Math.max(...blds.map((b) => Math.max(b.targetPeak, b.peakOff)));
+            const span = Math.max(60, maxOff - minOff);
+            const pad = span * 0.04;
+            const lo = minOff - pad, hi = maxOff + pad, totalSpan = hi - lo;
+            const pct = (off) => ((off - lo) / totalSpan) * 100;
+            const tickStep = totalSpan > 720 ? 120 : 60;
+            const firstTick = Math.ceil(lo / tickStep) * tickStep;
+            const ticks = []; for (let tk = firstTick; tk <= hi; tk += tickStep) ticks.push(tk);
+            return (
+              <div className="bl-lev-gantt">
+                <div className="lg-title">Levain timeline</div>
+                <div className="lg-scroll">
+                  <div className="lg-inner">
+                    <div className="lg-axis">
+                      {ticks.map((tk) => <div className="lg-tick" key={tk} style={{ left: pct(tk) + "%" }}><span>{fmtClock(startMin + tk)}</span></div>)}
+                    </div>
+                    {blds.map((b, i) => {
+                      const feedX = pct(levainPlan.feedOff), peakX = pct(b.peakOff), mixX = pct(b.targetPeak);
+                      return (
+                        <div className="lg-row" key={i}>
+                          <div className="lg-rowlabel"><b>{b.name}</b><span>{b.items.map((x) => "B" + (x.gi + 1)).join(",")}</span></div>
+                          <div className="lg-track">
+                            {/* build phase: feed → peak */}
+                            <div className="lg-bar build" style={{ left: feedX + "%", width: Math.max(0.5, peakX - feedX) + "%" }} title="building" />
+                            {/* retard hold: peak → mix */}
+                            {b.retarded && b.retardHold > 0 && <div className="lg-bar retard" style={{ left: peakX + "%", width: Math.max(0.5, mixX - peakX) + "%" }} title="cold retard" />}
+                            {/* feed marker */}
+                            <div className="lg-mark feed" style={{ left: feedX + "%" }}><span className="lg-dot" /><span className="lg-mlab">feed {fmtClock(startMin + levainPlan.feedOff)}</span></div>
+                            {/* peak marker */}
+                            <div className="lg-mark peak" style={{ left: peakX + "%" }}><span className="lg-dot" /><span className="lg-mlab">{b.retarded ? "peak" : "peak/use"} {fmtClock(startMin + b.peakOff)}</span></div>
+                            {/* mix marker (only distinct when retarded) */}
+                            {b.retarded && <div className="lg-mark mix" style={{ left: mixX + "%" }}><span className="lg-dot" /><span className="lg-mlab">mix {fmtClock(startMin + b.targetPeak)}</span></div>}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+                <div className="lg-legend"><span className="lg-key build">build</span><span className="lg-key retard">❄ retard hold</span><span className="lg-key peakk">● peak</span></div>
+              </div>
+            );
+          })()}
+          <div className="bl-note">In <b>Auto</b>, the app feeds whenever the schedule demands. In <b>I'll pick</b>, you choose the feed time and it solves each build's water temp so the first ripens when your mix day starts. <b>Inoculation, hydration and levain flour all drive timing</b> via {starter.name}'s calibration; lower seed or stiffer levain stretches the natural rise, whole grain shortens it. Retarded builds peak naturally then hold cold (blue) until mix. Speed scales by Q10 per 10°C; below ~10°C it's approximate. Builds auto-split past a 90-min mix spread.</div>
         </div>
-        );
-      })()}
+      )}
 
       {/* ---------- TAB 4: BATCH BUILDS / AUTOLYSE ---------- */}
       {tab === "build" && (
         <div className="bl-panel">
-          {plan.list.length === 0 ? (
-            <div className="bl-emptytab">Set loaf counts in Plan to generate mixes.</div>
-          ) : (() => {
-            const pend = plan.list.map((_, k) => k).filter((k) => !doneBatches.includes(k));
-            const fi = activeBatch != null && pend.includes(activeBatch) ? activeBatch : (pend.length ? pend[0] : null);
-            const builtList = doneBatches.filter((d) => d < plan.list.length);
-            const nB = plan.list.length, nDone = builtList.length;
-                        const nextI = pend.length ? pend[0] : null;
-                        const renderCard = (i) => {
-              const b = plan.list[i];
-              const t = types[b.ti];
-              const sa = scaldAmounts(t, b);
-              // the scald is pre-made, so it is ONE ingredient at the bench: flour + liquid together
-              const cols = (() => { const L = benchLines(t, b); if (!sa) return L; const out = []; let put = false; L.forEach((l) => { if (l.key === "scf" || l.key === "scw" || l.key === "scl" || l.key === "scx" || (sa.sc.exKeys[l.key])) { if (!put) { out.push({ key: "scald", name: "Scald", g: sa.dough, premade: true }); put = true; } } else out.push(l); }); return out; })();
-              const base = schedule[i] ? schedule[i].base : 0;
-              const mixStart = base + ((t && t.autolyse != null ? +t.autolyse : +params.autolyse) || 0);
-              return (
-                <div className="bl-build active mx-card" key={i} data-k="mixcard" data-i={i}>
-                  <div className="mx-hd"><InlineName as="h2" value={t.name} onCommit={(v) => renameDraft(b.ti, v)} placeholder="Recipe name" /><span className="mx-sub">{b.size} {b.size === 1 ? "loaf" : "loaves"} · {fmtG(b.totalFlour)} g flour · {fmtG(b.dough)} g dough · {proofInfo(t.shape).label}</span></div>
-                  <div className="mx-cells">
-                    <div><small>Autolyse</small><b>{fmtClock(startMin + base)}</b></div>
-                    <div><small>Mix</small><b>{fmtClock(startMin + mixStart)}</b></div>
-                    <div><small>Dough temp</small><b>{showTemp(t.ddt ?? DDT_DEFAULT_C)}</b></div>
-                  </div>
-                  {(() => {
-                    if (!sa) return null; const sc = sa.sc;
-                    return (
-                      <div className="bl-scald-call" data-k="scaldcall">
-                        <b>{sc.flourOn ? "Cook first — scald." : "Soak first — scald."}</b> {[sc.flourOn ? fmtG(sa.cookFl) + " g " + sc.flourName : null, ...sa.ex.map((x) => fmtG(x.cookG) + " g " + x.name), fmtG(sa.cookLq) + " g " + sc.liquidName.toLowerCase()].filter(Boolean).join(" + ")}{sa.buf > 0 ? " (includes a " + sa.buf + "% buffer; " + fmtG(sa.dough) + " g goes in the dough)" : ""}.{" "}
-                          {!sc.flourOn ? "Pour the just-boiled liquid over " + joinAnd(sa.ex.map((x) => x.name.toLowerCase())) + ", stir, cover and let it sit." : sc.method === "poured" ? "Pour the just-boiled liquid over the flour and mix to a paste." : "Whisk over medium heat to " + showTemp(65) + " until it thickens like pudding."} Cool fully before mixing (make it ahead; the fridge is fine).
-                        </div>
-                    );
-                  })()}
-                  <div className="mx-ings">
-                    {cols.map((l) => { const wk = i + ":" + l.key, on = !!weighed[wk]; return (
-                      <div className={"ing" + (on ? " on" : "")} key={l.key}>
-                        <button className="mx-tick" data-f="weigh" aria-label={(on ? "Unmark " : "Mark ") + l.name + " weighed"} aria-pressed={on} onClick={() => setWeighed((w) => ({ ...w, [wk]: !w[wk] }))}>{on ? "✓" : ""}</button>
-                        <span className="nm">{l.name}</span>
-                        <span className="g">{fmtG(l.g)} g{l.key === "water" && mixWaterTemp != null ? <em className="bl-watertemp"> · {showTemp(mixWaterTemp)}</em> : null}{l.sugarG ? <em className="bl-when" data-k="levsugartag"> · incl. {fmtG(l.sugarG)} g sugar</em> : null}{l.premade ? <em className="bl-when" data-k="scaldtag"> · pre-made</em> : null}{eggCount(l.name, l.g) ? <em className="bl-eggnote"> · {eggCount(l.name, l.g)}</em> : null}{(() => { const pl = placeLine(t, l, groupOf, Math.floor(+params.folds || 0)); return (/^fold/.test(pl.w) || pl.w === "end") ? <em className="bl-when" data-k="whentag"> · {pl.w === "end" ? "end of mix" : WHEN_LABEL[pl.w]}</em> : null; })()}</span>
-                      </div>); })}
-                  </div>
-                  <div className="mx-tots">
-                    <div className="ing tot"><span className="nm">Total flour</span><span className="g">{fmtG(b.totalFlour)} g</span></div>
-                    <div className="ing tot"><span className="nm">Total water</span><span className="g">{fmtG(b.totalWater)} g{(b.weights.scx || 0) > 0 ? <em className="bl-when" data-k="soaknote"> · + {fmtG(b.weights.scx)} g soak</em> : null}</span></div>
-                  </div>
-                  {aiOn && <button className="bl-helpbtn" data-f="help" onClick={(e) => { e.stopPropagation(); setHelpOpen(i); }}>✦ Help{(helpChats[helpKey(plan, i)] || []).length ? " · " + (helpChats[helpKey(plan, i)] || []).length : ""}</button>}
-                </div>
-              );
-            };
-            return (
-              <div className="mx-body" data-k="mixbody">
-
-              <div className="mx-prog" data-k="mixprog">
-                <div className="mx-prog-top"><b>{nDone} of {nB} {nB === 1 ? "mix" : "mixes"} built</b><span>{nextI != null ? "Next up: " + types[plan.list[nextI].ti].name : "All built"}</span></div>
-                <div className="mx-bar"><i style={{ width: (nB ? (nDone / nB) * 100 : 0) + "%" }} /></div>
-                {doneBatches.length > 0 && <button className="mx-reset" data-f="reset-progress" onClick={() => { setDoneBatches([]); setActiveBatch(null); }}>Reset progress</button>}
-              </div>
-              <div className="mx-chips">
-                <button className={"mx-chip" + (mixWaterTemp != null ? " set" : "")} data-f="mixwater" onClick={() => setCalcOpen(true)}>
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0Z"/></svg>
-                  {mixWaterTemp != null ? "Mix water " + showTemp(mixWaterTemp) : "Mix water temp"}
-                </button>
-                {mixWaterTemp != null && <button className="mx-chip x" aria-label="Clear mix water" onClick={() => setMixWaterTemp(null)}>×</button>}
-                <button className={"mx-chip awake" + (stayAwake ? " on" : "")} aria-pressed={stayAwake} data-f="awake" onClick={() => setStayAwake((v) => !v)}>
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
-                  Screen awake
-                </button>
-              </div>
-            
-                {stayAwake && (
+          <div className="bl-mixwater-bar">
+            <button className="bl-mixwater-btn" onClick={() => setCalcOpen(true)}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0Z"/></svg>
+              Dough temp calculator
+            </button>
+            <button className="bl-mixwater-btn alt" onClick={() => setLabelOpen(true)} disabled={!plan.list || plan.list.length === 0}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 9V3h12v6"/><path d="M6 18H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8" rx="1"/></svg>
+              Print labels
+            </button>
+            <button className="bl-mixwater-btn alt" data-f="printMixSheets" onClick={() => setMixSheetOpen(true)} disabled={!plan.list || plan.list.length === 0}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg>
+              Print mix sheets
+            </button>
+            <button className={"bl-mixwater-btn awake" + (stayAwake ? " on" : "")} aria-pressed={stayAwake} onClick={() => setStayAwake((v) => !v)}>
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+              Stay awake{stayAwake ? ": on" : ""}
+            </button>
+            {mixWaterTemp != null && (
+              <span className="bl-mixwater-cur">Mix water <b>{showTemp(mixWaterTemp)}</b><button onClick={() => setMixWaterTemp(null)} title="Clear" aria-label="Clear mix water">×</button></span>
+            )}
+          </div>
+          {stayAwake && (
             <div className={"bl-awake-note" + (wakeMode === "none" ? " bad" : "")}>
               {wakeMode === "lock" && "Screen stays on while this page is open."}
               {wakeMode === "video" && "Screen stays on while this page is open (compatibility mode)."}
@@ -5358,37 +4612,10 @@ export default function App() {
               {wakeMode === "none" && "Couldn’t keep the screen on from here. On iPhone: Settings › Display & Brightness › Auto-Lock › Never, while you mix."}
             </div>
           )}
-                <div className="mx-col-l">
-                  {fi != null && pend.length > 1 && (
-                    <div className="mx-others" data-k="mixothers">
-                      <span className="mx-lab">Other mixes</span>
-                      {pend.filter((k) => k !== fi).map((k) => <button key={k} className="mx-other" data-f="focus-mix" data-i={k} onClick={() => setActiveBatch(k)}>B{k + 1} · {types[plan.list[k].ti].name} · {plan.list[k].size}</button>)}
-                    </div>
-                  )}
-                  {builtList.length > 0 && <div className="mx-lab">Built</div>}
-                  {builtList.map((i) => (
-                    <div className="mx-built" key={i} data-k="mixbuilt">
-                      <span className="mx-tick on" aria-hidden="true">✓</span>
-                      <span className="mx-bn"><b>{types[plan.list[i].ti].name}</b><small>B{i + 1} · {plan.list[i].size} {plan.list[i].size === 1 ? "loaf" : "loaves"}</small></span>
-                      <button className="mx-undo" data-f="undo" onClick={() => { setDoneBatches((d) => d.filter((x) => x !== i)); setActiveBatch(i); }}>Undo</button>
-                    </div>
-                  ))}
-                  <button className="mx-row" data-f="printLabels" onClick={() => setLabelOpen(true)}><span><b>Print labels</b><small>One per batch</small></span><i aria-hidden="true">›</i></button>
-                  <button className="mx-row" data-f="printMixSheets" onClick={() => setMixSheetOpen(true)}><span><b>Print mix sheets</b><small>Batch sheets for the bench</small></span><i aria-hidden="true">›</i></button>
-                </div>
-                <div className="mx-col-r">
-                  {fi != null ? <>
-                    <div className="mx-lab">Next up</div>
-                    {renderCard(fi)}
-                    <div className="mx-donebar"><button className="bl-donebtn" data-f="done-mix" onClick={() => completeAndNext(fi)}>Done — built ✓</button></div>
-                  </> : <div className="bl-emptytab" data-k="mixalldone">All mixes are built. Undo one to reopen it.</div>}
-                </div>
-              </div>
-            );
-          })()}
+          <h3>Batch builds · Autolyse — tap a batch to focus</h3>
           {baseDoughGroups.length > 0 && (
-            <details className="bl-basedough" data-k="basedough">
-              <summary className="bl-bd-hd"><span className="bl-bd-title">Shared base doughs</span><span className="bl-bd-sub">mix together · split at shaping</span></summary>
+            <div className="bl-basedough">
+              <div className="bl-bd-hd"><span className="bl-bd-title">Shared base doughs</span><span className="bl-bd-sub">mix together · split at shaping</span></div>
               {baseDoughGroups.map((g, gi) => (
                 <div className="bl-bd-group" key={gi}>
                   <div className="bl-bd-total">{fmtG(g.totalBase)} g base · {g.nBatches} {g.nBatches === 1 ? "mix" : "mixes"}{g.nBatches > 1 ? " (÷ evenly · " + (g.byFlour ? g.flourCapKg + " kg flour cap" : (g.cap / 1000) + " kg cap") + ")" : ""}</div>
@@ -5405,14 +4632,57 @@ export default function App() {
                   </div>
                 </div>
               ))}
-            </details>
+            </div>
           )}
+          {plan.list.length === 0 ? (
+            <div className="bl-emptytab">Set loaf counts in Planning to generate batches.</div>
+          ) : (<>
+            <div className="bl-progress">
+              <span>{doneBatches.filter((d) => d < plan.list.length).length} of {plan.list.length} batches built</span>
+              {doneBatches.length > 0 && <button onClick={() => { setDoneBatches([]); setActiveBatch(null); }}>Reset progress</button>}
+            </div>
+            <div className="bl-builds">
+              {plan.list.map((_, idx) => idx).sort((a, b) => (doneBatches.includes(a) ? 1 : 0) - (doneBatches.includes(b) ? 1 : 0)).map((i) => {
+                const b = plan.list[i];
+                const t = types[b.ti];
+                const sa = scaldAmounts(t, b);
+                // the scald is pre-made, so it is ONE ingredient at the bench: flour + liquid together
+                const cols = (() => { const L = benchLines(t, b); if (!sa) return L; const out = []; let put = false; L.forEach((l) => { if (l.key === "scf" || l.key === "scw" || l.key === "scl" || l.key === "scx" || (sa.sc.exKeys[l.key])) { if (!put) { out.push({ key: "scald", name: "Scald", g: sa.dough, premade: true }); put = true; } } else out.push(l); }); return out; })();
+                const base = schedule[i] ? schedule[i].base : 0;
+                const mixStart = base + ((t && t.autolyse != null ? +t.autolyse : +params.autolyse) || 0);
+                const isA = activeBatch === i, isD = doneBatches.includes(i);
+                return (
+                  <div className={"bl-build" + (isA ? " active" : "") + (isD ? " done" : "")} key={i} onClick={() => setActiveBatch(isA ? null : i)}>
+                    <div className="bh"><span className="bn">B{i + 1}</span><span className="bt">{t.name}{isD ? " · ✓ built" : ""}</span></div>
+                    <div className="meta"><span>Autolyse <b>{fmtClock(startMin + base)}</b></span><span>Mix <b>{fmtClock(startMin + mixStart)}</b></span></div>
+                    <div className="meta"><span><b>{b.size}</b> loaves</span><span><b>{fmtG(b.dough)}</b> g dough</span><span>{proofInfo(t.shape).label}</span></div>
+                    <div className="bl-build-ddt">Target dough temp<b>{showTemp(t.ddt ?? DDT_DEFAULT_C)}</b></div>
+                    {(() => {
+                      if (!sa) return null; const sc = sa.sc;
+                      return (
+                        <div className="bl-scald-call" data-k="scaldcall">
+                          <b>{sc.flourOn ? "Cook first — scald." : "Soak first — scald."}</b> {[sc.flourOn ? fmtG(sa.cookFl) + " g " + sc.flourName : null, ...sa.ex.map((x) => fmtG(x.cookG) + " g " + x.name), fmtG(sa.cookLq) + " g " + sc.liquidName.toLowerCase()].filter(Boolean).join(" + ")}{sa.buf > 0 ? " (includes a " + sa.buf + "% buffer; " + fmtG(sa.dough) + " g goes in the dough)" : ""}.{" "}
+                          {!sc.flourOn ? "Pour the just-boiled liquid over " + joinAnd(sa.ex.map((x) => x.name.toLowerCase())) + ", stir, cover and let it sit." : sc.method === "poured" ? "Pour the just-boiled liquid over the flour and mix to a paste." : "Whisk over medium heat to " + showTemp(65) + " until it thickens like pudding."} Cool fully before mixing (make it ahead; the fridge is fine).
+                        </div>
+                      );
+                    })()}
+                    {cols.map((l) => <div className="ing" key={l.key}><span className="nm">{l.name}</span><span className="g">{fmtG(l.g)} g{l.key === "water" && mixWaterTemp != null ? <em className="bl-watertemp"> · {showTemp(mixWaterTemp)}</em> : null}{l.sugarG ? <em className="bl-when" data-k="levsugartag"> · incl. {fmtG(l.sugarG)} g sugar</em> : null}{l.premade ? <em className="bl-when" data-k="scaldtag"> · pre-made</em> : null}{eggCount(l.name, l.g) ? <em className="bl-eggnote"> · {eggCount(l.name, l.g)}</em> : null}{(() => { const pl = placeLine(t, l, groupOf, Math.floor(+params.folds || 0)); return (/^fold/.test(pl.w) || pl.w === "end") ? <em className="bl-when" data-k="whentag"> · {pl.w === "end" ? "end of mix" : WHEN_LABEL[pl.w]}</em> : null; })()}</span></div>)}
+                    <div className="ing tot"><span className="nm">Total flour</span><span className="g">{fmtG(b.totalFlour)} g</span></div>
+                    <div className="ing tot"><span className="nm">Total water</span><span className="g">{fmtG(b.totalWater)} g{(b.weights.scx || 0) > 0 ? <em className="bl-when" data-k="soaknote"> · + {fmtG(b.weights.scx)} g soak</em> : null}</span></div>
+                    <button className="bl-helpbtn" data-f="help" onClick={(e) => { e.stopPropagation(); setHelpOpen(i); }}>✦ Help{(helpChats[helpKey(plan, i)] || []).length ? " · " + (helpChats[helpKey(plan, i)] || []).length : ""}</button>
+                    {isA && <button className="bl-donebtn" onClick={(e) => { e.stopPropagation(); completeAndNext(i); }}>Done — built ✓</button>}
+                  </div>
+                );
+              })}
+            </div>
+          </>)}
+          <div className="bl-note">Tap a batch to scale it up and focus; “Done” greys it and jumps to the next. Weights in grams (raw); times follow the Planning schedule. The water % is the water line only. Levain adds its own flour and water, so true hydration moves the other way from a stiff levain: wetter than your water line raises it, stiffer lowers it. Each recipe’s true hydration is on its Plan card and in the editor.</div>
           {calcOpen && <DoughTempCalc tempUnit={tempUnit} uToC={uToC} cToU={cToU} initial={calcInputs} current={mixWaterTemp} onApply={(c, inputs) => { setMixWaterTemp(c); setCalcInputs(inputs); }} onClose={() => setCalcOpen(false)} />}
         </div>
       )}
 
       {/* ---------- TAB 4: BAKE · NOW & NEXT ---------- */}
-      {tab === "fold" && modules.fold && (() => {
+      {tab === "fold" && (() => {
         const liveSpan = Math.max(lastEnd, 60);
         const nowOff = nowMin - startMin;
         const nowX = LIVE_LABEL + Math.min(Math.max(nowOff, 0), liveSpan) * LIVE_PX;
@@ -5481,7 +4751,7 @@ export default function App() {
       })()}
 
       {/* ---------- TAB 6: BAKE ---------- */}
-      {tab === "bake" && modules.bake && (
+      {tab === "bake" && (
         <div className="bl-panel">
           <h3>Bake — set dates on each recipe card in Plan</h3>
           <div className="bl-cond">
@@ -5623,8 +4893,8 @@ export default function App() {
       )}
 
       {/* ---------- TAB 7: FOOD SAFETY ---------- */}
-      {tab === "timers" && modules.timers && <TimerTab batches={plan.list} types={types} params={params} dayId={currentDayId} />}
-      {tab === "costs" && modules.costs && (
+      {tab === "timers" && <TimerTab batches={plan.list} types={types} params={params} dayId={currentDayId} />}
+      {tab === "costs" && (
         <CostsTab res={costLock ? costLock.result : runCosts} locked={!!costLock} lockedAt={costLock ? costLock.at : 0}
           hours={costLock ? costLock.result.inputs.rentalHours : rentalHours} setHours={setRentalHours}
           rate={costLock ? costLock.result.inputs.rate : rentalRate} setRate={setRentalRate} defaultRate={costSettings.rentalRate}
@@ -5632,6 +4902,75 @@ export default function App() {
           onLock={lockCosts} onUnlock={unlockCosts} deduction={deduction} onDeduct={deductRun} onUndo={undoDeduction}
           onOpenPantry={goPantry} pantryCount={pantry.length} />
       )}
+      {tab === "safety" && (<>
+        <div className="bl-panel">
+          <h3>Refrigerator temperature log</h3>
+          <div className="bl-fsmatrix">
+            <div className="fsm-head">
+              <span className="fsm-rl">Fridge</span>
+              <span>Reading 1</span><span>Reading 2</span><span>Reading 3</span>
+            </div>
+            {foodSafety.fridges.map((fr, fi) => (
+              <div className="fsm-row" key={fr.id}>
+                <div className="fsm-rl">
+                  <BufferedInput className="fsm-name" value={fr.name} onCommit={(v) => setFridgeName(fi, v)} placeholder="Fridge name" />
+                  {foodSafety.fridges.length > 1 && <button className="ing-x" title="Remove fridge" onClick={() => removeFridge(fi)}>×</button>}
+                </div>
+                {fr.readings.map((r, ri) => {
+                  const has = r.temp != null && r.temp !== "";
+                  const safe = has && (+r.temp <= 4);
+                  return (
+                    <div className={"fsm-cell" + (has ? (safe ? " ok" : " bad") : "")} key={r.id}>
+                      <div className="fsm-input"><input type="number" step="0.1" placeholder="—" value={has ? Math.round(cToU(+r.temp) * 10) / 10 : ""} onChange={(e) => setTempVal(fi, ri, e.target.value)} /><span>°{tempUnit}</span></div>
+                      <div className="fsm-meta">
+                        {r.time ? <button className="fsm-ts" title="Tap to stamp current time" onClick={() => restampTemp(fi, ri)}>{r.time}</button> : <span className="fsm-ts none">— : —</span>}
+                        {has && <span className={"fsm-flag " + (safe ? "ok" : "bad")}>{safe ? "✓" : "✗"}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <button className="bl-addrec" onClick={addFridge}>+ Add fridge</button>
+          <div className="bl-note">Cold-holding target is <b>4°C / 40°F or below</b>. The time stamps itself the moment you enter a reading — tap a stamp to reset it to now. Out-of-range readings flag red. Up to three readings per fridge per run.</div>
+        </div>
+
+        <div className="bl-panel">
+          <h3>Sanitizer log</h3>
+          <div className="bl-fsmatrix">
+            <div className="fsm-head">
+              <span className="fsm-rl">Station</span>
+              <span>Reading 1</span><span>Reading 2</span><span>Reading 3</span>
+            </div>
+            {foodSafety.sanitizers.map((s, si) => (
+              <div className="fsm-row" key={s.id}>
+                <div className="fsm-rl">
+                  <BufferedInput className="fsm-name" value={s.name} onCommit={(v) => setSaniName(si, v)} placeholder="Station" />
+                  <span className="fsm-sub">{s.kind} · {s.min}–{s.max} ppm</span>
+                  {foodSafety.sanitizers.length > 1 && <button className="ing-x" title="Remove station" onClick={() => removeSanitizer(si)}>×</button>}
+                </div>
+                {s.readings.map((r, ri) => {
+                  const has = r.ppm != null && r.ppm !== "";
+                  const pass = has && +r.ppm >= s.min && +r.ppm <= s.max;
+                  return (
+                    <div className={"fsm-cell" + (has ? (pass ? " ok" : " bad") : "")} key={r.id}>
+                      <div className="fsm-input"><input type="number" min="0" placeholder="—" value={has ? r.ppm : ""} onChange={(e) => setSaniVal(si, ri, e.target.value)} /><span>ppm</span></div>
+                      <div className="fsm-meta">
+                        {r.time ? <button className="fsm-ts" title="Tap to stamp current time" onClick={() => restampSani(si, ri)}>{r.time}</button> : <span className="fsm-ts none">— : —</span>}
+                        {has && <span className={"fsm-flag " + (pass ? "ok" : "bad")}>{pass ? "✓ Pass" : "✗ Fail"}</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <button className="bl-addrec" onClick={addSanitizer}>+ Add station</button>
+          <div className="bl-note">Chlorine sanitizer must read <b>100–200 ppm</b> to pass. The time stamps itself when you enter a reading — tap a stamp to reset it to now. Up to three readings per station per run.</div>
+        </div>
+      </>)}
+
       {hover && !drag && (
         <div className="bl-tip" style={{ left: hover.x, top: hover.y }}>
           <div className="b">Batch {hover.batch + 1}{hover.type ? ` · ${hover.type}` : ""}</div>
@@ -5670,22 +5009,9 @@ export default function App() {
           </div>
         );
       })()}
-
-    <nav className="bl-dnav" data-k="destnav" aria-label="Main">
-      <div className="dn-brand"><span>B</span><span className="dn-rest">akeLab</span></div>
-      {[["today", "Today"], ["plan", "Plan"], ["shop", "Shop"], ["library", "Library"]].map(([k, l]) => (
-        <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => goHomeTab(k === "plan" ? "bakedays" : k === "library" ? lastLib.current : k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span></button>
-      ))}
-      <div className="dn-spacer" />
-      <button className="dn-pref dn-theme" data-f="theme-toggle" data-tip={isDark ? "Light mode" : "Dark mode"} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={isDark} onClick={toggleTheme}>{isDark ? SUN_ICON : MOON_ICON}<span className="dn-l">{isDark ? "Light mode" : "Dark mode"}</span></button>
-      <button className={"dn-pref" + (view === "home" && homeTab === "prefs" ? " on" : "")} data-f="dest-prefs" data-tip="Preferences" aria-label="Preferences" onClick={() => goHomeTab("prefs")}>{GEAR_ICON}<span className="dn-l">Preferences</span></button>
-      <button className="dn-pref dn-collapse" data-f="nav-collapse" data-tip={navCollapsed ? "Expand menu" : "Collapse menu"} aria-label={navCollapsed ? "Expand menu" : "Collapse menu"} aria-pressed={navCollapsed} onClick={toggleNav}>
-        <svg width="24" height="24" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" strokeWidth="2.17" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path d={navCollapsed ? "M14 9l3 3-3 3" : "M17 9l-3 3 3 3"} /></svg><span className="dn-l">Collapse</span>
-      </button>
-    </nav>
     </div>
 
-    {aiOn && helpOpen !== null && plan.list[helpOpen] && (() => {
+    {helpOpen !== null && plan.list[helpOpen] && (() => {
       const i = helpOpen, b = plan.list[i], t = types[b.ti], key = helpKey(plan, i);
       const bd = (levainPlan.builds || []).find((x) => x.items.some((it) => it.gi === i));
       const lev = bd ? { feedAt: fmtClock(startMin + levainPlan.feedOff), peakBy: fmtClock(startMin + bd.peakOff), buildTime: fmtDur(Math.round(bd.retarded ? bd.baseAdjMin : bd.desired)), levainTemp: showTemp(bd.Tlev), buildWaterTemp: showTemp(bd.Twater), coldRetard: !!bd.retarded, buildSharedBy: bd.name, seedGrams: Math.round(bd.seedL), flourGrams: Math.round(bd.flourL), waterGrams: Math.round(bd.waterL), sugarGrams: Math.round(bd.sugarL || 0), totalLevainGrams: Math.round(bd.M + (bd.sugarL || 0)) } : null;
