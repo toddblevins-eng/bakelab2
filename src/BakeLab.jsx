@@ -9,7 +9,6 @@ import React, { useState, useEffect, useLayoutEffect, useMemo, useCallback, useR
 const STORAGE_KEY = "bakelab-gantt-config-v8";
 const PX = 1.7;   // pixels per minute
 const SNAP = 5;   // drag snap, minutes
-const NEW = "__new__";
 
 const uid = () => Math.random().toString(36).slice(2, 9);
 const mk = (name, pct) => ({ id: uid(), name, pct });
@@ -108,6 +107,8 @@ const buildRunName = (mixISO, nBakeDays) => {
   list.forEach((iso, idx) => { const p = (iso || "").split("-"); const m = +p[1], d = +p[2]; if (m !== lastM) { out += (idx === 0 ? "" : ", ") + (RUN_MONTHS[m - 1] || "") + " " + d; lastM = m; } else { out += ", " + d; } });
   return out.trim();
 };
+const fmtShortDay = (iso) => { try { if (!iso) return "—"; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return iso; } };
+const fmtMixDay = (iso) => { try { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }); } catch (e) { return ""; } };
 const sessionLoaves = (slot, si) => { const ss = slot.sessions || []; if (si === 0) return Math.max(0, (slot.loaves || 0) - ss.slice(1).reduce((a, s) => a + Math.max(0, +(s.loaves) || 0), 0)); return Math.max(0, +(ss[si] && ss[si].loaves) || 0); };
 const remixName = (base, iso) => { const [y, m, d] = (iso || todayISO()).split("-"); return `${(base || "Recipe").replace(/\s+/g, "_")}_remix_${d}${m}${y.slice(2)}`; };
 // ===========================================================================
@@ -531,54 +532,6 @@ function ScaldEditor({ t, onPatch, buf }) {
   );
 }
 
-function HapLogo({ className }) {
-  return (
-    <svg className={className} viewBox="0 0 632.42 166.2" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="House au Pain" fill="currentColor">
-      <path d="M31.74,77.5l14.15-7.67,17.59,32.46,8.42-4.57-17.59-32.46,14.15-7.67,42.61,78.61-14.15,7.67-18.2-33.58-8.42,4.57,18.2,33.58-14.15,7.67L31.74,77.5Z"/>
-      <path d="M113.05,115.51l-20.33-49.79c-4.35-10.64.51-21.04,12.1-25.78,11.59-4.73,22.34-.71,26.69,9.94l20.33,49.79c4.39,10.76-.46,21.16-12.05,25.9-11.59,4.73-22.34.71-26.73-10.05ZM136.94,105.75l-20.28-49.67c-1.11-2.72-3.56-3.65-6.28-2.54-2.72,1.11-3.82,3.49-2.71,6.21l20.28,49.67c1.11,2.72,3.56,3.65,6.28,2.54,2.72-1.11,3.82-3.49,2.71-6.21Z"/>
-      <path d="M163.17,95.75l-19.6-68.8,15.48-4.41,19.6,68.8c.81,2.83,3.14,4.02,5.84,3.25,2.83-.81,4.18-3.05,3.37-5.88l-19.6-68.8,15.48-4.41,19.6,68.8c3.19,11.18-2.79,20.98-14.83,24.42-12.04,3.43-22.16-1.79-25.35-12.97Z"/>
-      <path d="M214.18,81.84l-2.24-13.09,15.87-2.72,2.24,13.09c.5,2.9,2.69,4.34,5.46,3.86,2.9-.5,4.48-2.58,3.99-5.48l-1.75-10.2c-1.79-10.45-27.1-7.67-30.58-27.94l-1.81-10.58c-1.96-11.46,4.8-20.39,17.02-22.48,12.21-2.09,21.69,4.06,23.65,15.52l2,11.71-15.86,2.72-2.03-11.84c-.45-2.64-2.52-4.1-5.29-3.63-2.64.45-4.13,2.39-3.65,5.16l1.51,8.81c1.81,10.58,27.1,7.67,30.58,27.94l2.07,12.09c1.96,11.46-5.03,20.56-17.37,22.67-12.34,2.11-21.84-4.17-23.8-15.62Z"/>
-      <path d="M263.52,2.16l30.33-2.16,1.04,14.65-14.27,1.02,1.58,22.17,12.87-.92,1.02,14.27-12.87.92,1.67,23.45,14.27-1.02,1.04,14.65-30.33,2.16-6.35-89.2Z"/>
-      <path d="M329.94,17.05l15,.52,4.63,54.33-10.28-.35-.63-13.1-5.8-.2-1.53,13.03-9.82-.34,8.43-53.88ZM333.83,50.23l4.48.15-.97-18.92.15-4.48-1.32-.04-.15,4.48-2.19,18.81Z"/>
-      <path d="M358.62,61.72l4.5-43.07,9.69,1.01-4.5,43.07c-.19,1.77.86,2.97,2.55,3.14,1.77.18,3.03-.77,3.22-2.54l4.5-43.08,9.69,1.01-4.5,43.07c-.73,7-6.3,11.16-13.83,10.38-7.54-.79-12.05-6-11.32-13Z"/>
-      <path d="M415.29,7.65l21.38,4.49c11.75,2.47,17.98,11.34,15.73,22.1l-4.33,20.63c-2.26,10.75-11.53,16.38-23.28,13.91l-5.62-1.18-6.48,30.88-15.75-3.31,18.37-87.52ZM428.03,25.33l-5.85,27.88,4.63.97c2.88.6,5.12-.75,5.72-3.63l3.91-18.63c.6-2.88-.9-5.02-3.78-5.62l-4.62-.97Z"/>
-      <path d="M478.16,22.55l23.61,7.54-16.98,88.44-16.18-5.17,4.86-21.11-9.12-2.91-8.27,20.02-15.45-4.93,37.54-81.88ZM469.48,77.03l7.06,2.25,6.92-30.51,2.25-7.06-2.07-.66-2.25,7.06-11.91,28.91Z"/>
-      <path d="M528.46,40.11l14.85,6.21-34.51,82.49-14.85-6.21,34.51-82.49Z"/>
-      <path d="M562.82,54.82l16.35,8.71-11.82,41.75-4.16,10.52,1.92,1.02,4.04-10.58,19.94-37.43,14.21,7.57-42.03,78.92-16.24-8.65,11.82-41.75,4.04-10.58-1.92-1.02-4.04,10.58-19.94,37.43-14.21-7.57,42.04-78.92Z"/>
-      <path d="M8.59,127.07l1.28,8.45,2.2,3.03-2.23,1.62-2.2-3.03-7.63-3.84,2.53-1.84,4.57,2.55-1.02-5.12,2.51-1.82Z"/>
-      <path d="M18.44,120.23l1.09,8.47,2.13,3.08-2.27,1.57-2.13-3.08-7.55-4.01,2.58-1.78,4.51,2.65-.91-5.14,2.55-1.76Z"/>
-      <path d="M21.06,121.66c-.08-1,.11-1.94.56-2.83.45-.89,1.14-1.63,2.05-2.24,1.12-.74,2.28-1.08,3.47-1.02,1.19.06,2.26.52,3.21,1.37l-2.53,1.67c-.45-.27-.92-.4-1.4-.37-.48.02-.94.18-1.38.47-.71.47-1.12,1.1-1.23,1.88-.11.79.1,1.59.65,2.42.55.83,1.2,1.34,1.97,1.54.77.2,1.5.07,2.21-.4.44-.29.77-.65.97-1.09.21-.44.28-.91.21-1.43l2.53-1.67c.41,1.2.4,2.36,0,3.48-.41,1.12-1.18,2.05-2.3,2.79-.92.61-1.87.94-2.86,1.01s-1.93-.13-2.82-.59c-.88-.46-1.64-1.16-2.25-2.09-.62-.93-.96-1.9-1.04-2.9Z"/>
-      <path d="M12.38,149.41l6.86,9.03-2.2,1.67-4.11-5.41,2.09,6.95-1.78,1.35-6.15-3.88,4.12,5.43-2.2,1.67-6.86-9.03,2.6-1.97,7.28,4.33-2.24-8.15,2.58-1.96Z"/>
-      <path d="M25.59,151.39l-3.44,2.47.62,2.02-2.35,1.69-3.28-11.6,2.6-1.86,9.94,6.82-2.38,1.7-1.72-1.23ZM23.77,150.08l-3.56-2.55,1.29,4.18,2.27-1.63Z"/>
-      <path d="M30.76,137.32c1-.11,1.95.05,2.84.48.89.43,1.65,1.11,2.28,2.03.62.92.98,1.87,1.06,2.85.08.99-.12,1.93-.59,2.83-.47.9-1.2,1.68-2.18,2.35l-3.51,2.4-6.4-9.36,3.51-2.4c.99-.67,1.98-1.07,2.99-1.18ZM34.2,143.9c.16-.8-.06-1.63-.65-2.49-.59-.86-1.29-1.37-2.1-1.52-.81-.15-1.64.07-2.51.66l-1.08.74,3.72,5.44,1.08-.74c.86-.59,1.37-1.28,1.53-2.08Z"/>
-      <path d="M37.38,134.72l1.26,1.92,3.09-2.03,1.17,1.78-3.09,2.03,1.36,2.08,3.5-2.29,1.21,1.85-5.81,3.81-6.21-9.48,5.81-3.8,1.21,1.85-3.5,2.29Z"/>
-      <path d="M610.56,117.55l-1.26,1.92,3.09,2.03-1.17,1.78-3.09-2.03-1.36,2.08,3.5,2.29-1.21,1.85-5.81-3.81,6.22-9.48,5.8,3.81-1.21,1.85-3.5-2.29Z"/>
-      <path d="M612.5,129.45c-.39-.59-.6-1.22-.62-1.87-.03-.66.16-1.3.56-1.92l2.43,1.66c-.2.37-.26.72-.18,1.04.08.32.28.6.61.82.34.23.66.33.96.31.3-.02.55-.17.74-.45.16-.23.21-.47.16-.73-.05-.26-.16-.51-.32-.76-.16-.25-.41-.58-.74-.99-.48-.6-.84-1.12-1.1-1.57-.26-.45-.4-.95-.42-1.5s.16-1.12.56-1.71c.59-.87,1.38-1.34,2.34-1.4.97-.06,1.96.25,2.97.94,1.03.7,1.69,1.52,1.99,2.44s.16,1.84-.39,2.75l-2.47-1.68c.19-.31.24-.63.15-.94-.09-.31-.29-.58-.61-.8-.28-.19-.55-.27-.82-.24-.27.03-.5.18-.69.46-.21.3-.22.63-.06,1,.17.36.49.85.96,1.46.46.62.82,1.15,1.07,1.59s.39.94.42,1.48c.03.54-.14,1.1-.52,1.66-.37.53-.83.93-1.4,1.18-.57.25-1.2.33-1.89.23-.69-.09-1.39-.38-2.09-.86-.68-.47-1.22-1-1.61-1.59Z"/>
-      <path d="M632.42,129.9l-1.28,1.8-2.45-1.74-5.29,7.44-2.25-1.6,5.29-7.44-2.45-1.74,1.28-1.8,7.15,5.08Z"/>
-      <path d="M594.37,139.2c1.36-.15,2.45-.29,3.27-.42.82-.13,1.57-.34,2.26-.62.69-.28,1.19-.66,1.51-1.15.24-.37.35-.71.31-1.03-.04-.32-.22-.59-.56-.82-.34-.23-.69-.27-1.06-.15-.36.13-.7.43-1.01.89l-2.22-1.47c.52-.75,1.11-1.28,1.75-1.59.65-.31,1.3-.42,1.97-.32.67.09,1.31.34,1.93.75,1.07.71,1.69,1.51,1.88,2.42.18.91-.02,1.8-.6,2.68-.63.96-1.55,1.64-2.75,2.03-1.2.39-2.56.64-4.09.75l3.64,2.4-1.24,1.87-6.76-4.47,1.13-1.71c.47-.04.68-.06.64-.06Z"/>
-      <path d="M608.38,139.15c1.2-.47,2.45-.25,3.76.66s1.96,2,1.94,3.29c-.02,1.28-.56,2.69-1.61,4.21-1.07,1.54-2.2,2.54-3.39,3.01-1.2.47-2.45.25-3.76-.66-1.31-.91-1.96-2-1.94-3.29.02-1.28.56-2.7,1.63-4.24,1.05-1.52,2.18-2.52,3.38-2.98ZM611.38,143.5c.14-.62-.1-1.14-.71-1.56-.61-.42-1.18-.46-1.71-.11-.53.35-1.1.97-1.72,1.86-.42.6-.73,1.12-.93,1.57-.2.44-.28.86-.23,1.25.05.39.29.74.71,1.03.42.29.83.4,1.21.3.39-.09.75-.31,1.09-.66.34-.35.72-.82,1.14-1.42.62-.89,1-1.65,1.14-2.27Z"/>
-      <path d="M612.54,151.58c1.37-.09,2.46-.18,3.28-.28.82-.1,1.58-.27,2.28-.52.7-.25,1.22-.61,1.56-1.08.26-.36.38-.7.36-1.02-.02-.32-.2-.6-.53-.84-.33-.24-.68-.3-1.05-.19-.37.11-.72.4-1.04.85l-2.16-1.56c.55-.73,1.16-1.23,1.82-1.51s1.32-.36,1.99-.24c.66.12,1.29.4,1.9.83,1.04.75,1.63,1.58,1.77,2.5.14.91-.1,1.8-.72,2.65-.67.93-1.62,1.57-2.83,1.91-1.21.34-2.59.53-4.12.57l3.53,2.56-1.31,1.82-6.57-4.75,1.2-1.66c.47-.02.68-.03.64-.03Z"/>
-      <path d="M626.03,151.76c1.21-.42,2.46-.15,3.73.82s1.87,2.08,1.8,3.37c-.07,1.28-.67,2.66-1.79,4.14-1.13,1.49-2.3,2.45-3.52,2.87-1.21.42-2.46.15-3.73-.82-1.27-.96-1.87-2.08-1.8-3.37s.67-2.67,1.8-4.16c1.12-1.48,2.28-2.42,3.5-2.84ZM628.83,156.22c.17-.61-.05-1.14-.64-1.59-.59-.45-1.16-.51-1.7-.19-.54.32-1.14.92-1.8,1.79-.44.58-.77,1.09-.99,1.53-.22.43-.32.85-.28,1.24.03.4.25.75.67,1.06.41.31.81.43,1.2.35.39-.08.76-.28,1.12-.61.36-.33.76-.79,1.2-1.37.66-.87,1.07-1.61,1.23-2.22Z"/>
-      <path d="M188.76,152.31c-1.12-3.41.95-8.3.28-10.34-.23-.71-.7-1.09-1.46-.85-3.58,1.18-3.86,11.22-3.7,16.62l-4.47,1.47c.21-9.78.39-12.39-.14-13.98-.23-.71-.81-1.11-1.47-.89-3.58,1.18-3.78,10.71-3.66,16.6l-4.51,1.49c.07-6.5.1-12.98.17-19.47l4.42-1.46-.12,4.11c1.15-3.37,2.89-5.51,5.02-6.21,2.17-.71,4,.55,4.44,3.05.75-3.24,2.82-5.44,4.99-6.15,2.08-.68,4.08.33,4.76,2.4,1.14,3.16-.9,8.88-.28,10.78.19.58.66.81,1.23.62,1.77-.58,3.32-4.97,4.09-10.22l2.6,1.5c-.4,4.3-2.46,12.04-6.89,13.5-2.66.87-4.57-.31-5.31-2.57Z"/>
-      <path d="M211.34,139c-.6,4.28-3.02,11.91-7.38,13.12-6.96,1.93-6.07-7.74-5.15-18.19l4.67-1.3c-.71,8.41-1.7,15.46.72,14.78,1.75-.49,3.63-4.68,4.61-10.03l2.53,1.62ZM198.52,128.88c-.59-2.11.63-4.52,2.56-5.06,1.35-.37,2.61.34,2.98,1.69.55,1.97-.66,4.58-2.54,5.11-1.48.41-2.62-.38-3-1.73Z"/>
-      <path d="M227.94,135.07c-1.36,5.84-2.9,11.69-10.82,13.62-4.16,1.02-8.02-.83-9.15-5.49-1.49-6.11,1.58-12.61,6.83-13.89,4.75-1.16,7.61,2.89,7.19,7.45l-4.75,1.16c.27-2.85-.59-4.79-2.09-4.43-2.08.51-3.33,4.65-2.51,8,.62,2.53,2.28,3.66,4.55,3.11,4.39-1.07,6.54-4.04,8.19-11.25l2.58,1.72Z"/>
-      <path d="M244.72,131.88c-.91,4.18-3.91,11.67-8.25,12.55-2.78.56-4.65-1.15-5.12-3.48-.57-2.83.25-6.04,1.26-10.19-.92.14-2.05.22-3.15.16-.97,4.85-2.55,8.74-4.36,12.05-1.7,3.1-3.95.7-2.44-1.98,2.47-4.45,3.19-10.29,3.43-15.43l4.15-.84c-.04.72-.1,1.4-.19,2.13,2.32-.04,6.15-.63,7.87-1.02-.97,4.14-2.47,10.81-2.04,12.91.15.73.61,1.11,1.25.98,1.73-.35,4.01-4.85,5.13-9.64l2.45,1.78Z"/>
-      <path d="M241.07,136.62c-1.06-6.39,2.22-13.12,8.33-14.13,4.04-.67,6.71,2.34,7.28,5.74,1.01,6.11-1.95,13.02-8.2,14.06-3.91.65-6.77-1.81-7.41-5.67ZM251.96,129.39c-.3-1.79-1.24-2.96-2.67-2.72-2.48.41-4.15,5.17-3.6,8.53.34,2.07,1.39,2.98,2.72,2.76,2.39-.4,4.12-5.07,3.54-8.57Z"/>
-      <path d="M259.06,130.53l.92-4.01,11.79-1.44-.92,4.01-11.79,1.44Z"/>
-      <path d="M298.41,124.77c-.91,2.08-4.21,4.59-7.83,4.24-1.3,4.64-4.7,8.89-9.15,9.25-3.2.26-8.87-1.61-6.33-11.73,1.47-6.05,3.13-11.98,4.7-18.05l4.97-.4c-1.33,4.36-2.76,9.15-3.95,13.5,1.12-1.68,3.17-3.02,5.12-3.17,2.92-.24,4.92,1.89,5.21,5.46.04.46.03.89.02,1.35,1.98.26,3.88-.6,4.88-2.64l2.38,2.19ZM286.22,124.82c-.12-1.49-1.02-2.21-2.09-2.12-1.72.14-3.61,2.16-4.54,5.6-.94,3.91.13,5.6,1.8,5.46,2.65-.22,5.13-5.28,4.83-8.94Z"/>
-      <path d="M317.72,124.34c-.95,1.99-4.32,4.35-7.88,3.92-1.18,4.61-4.58,8.51-9.47,8.69-3.96.14-6.48-2.65-6.62-6.56-.24-6.47,3.87-12.73,10.06-12.95,4.1-.15,6.36,3.17,6.49,6.62v.37c2.03.44,4.01-.33,5.15-2.38l2.27,2.29ZM305.47,124.6c-.07-1.82-.86-3.09-2.3-3.04-2.51.09-4.77,4.6-4.65,8,.08,2.09,1,3.13,2.35,3.08,2.42-.09,4.73-4.51,4.6-8.05Z"/>
-      <path d="M337.64,126.18c-1.83,3.93-6.32,10.57-10.79,10.49-2-.03-3.52-1.45-3.57-3.83-1.38,2.07-3.51,3.72-6.11,3.67-4.94-.08-6.01-5.5.02-18.91l4.89.08c-4.49,9.99-5.4,14.4-2.98,14.44,2.61.04,4.35-3.94,8.15-14.36l4.94.08c-4.13,10.88-5.63,14.35-3.77,14.38,1.82.03,4.81-3.46,7.21-8.32l2.01,2.27Z"/>
-      <path d="M347.94,126.76c-1.89,3.88-6.55,10.4-11.06,10.21-4.56-.19-5.01-3.85-2.11-11.84,1.68-4.5,4.59-11.37,7.19-17.69l4.93.21c-3.31,7.6-6.07,14.52-7.55,18.42-1.94,5-2.19,6.43-.79,6.49,1.81.08,4.9-3.33,7.48-8.12l1.91,2.32Z"/>
-      <path d="M368.45,128.46c-2.07,3.81-6.96,10.16-11.42,9.81-2.23-.17-3.36-1.8-3.52-3.4-1.15,1.55-2.94,2.9-5.54,2.7-3.2-.25-5.04-3.06-4.72-7.14.48-6.22,5.3-12.25,10.54-11.84,1.86.14,3.58,1.45,4.18,2.75l.8-1.9,4.74.37c-4.95,10.83-6.41,13.98-4.65,14.12,1.81.14,4.96-3.16,7.71-7.85l1.87,2.39ZM356.6,124.6c-.54-.93-1.51-1.66-2.67-1.75-3.07-.24-5.44,3.92-5.72,7.5-.12,1.49.44,2.79,1.92,2.91,2.04.16,4.13-2.67,6.47-8.65Z"/>
-      <path d="M372.43,135.83c.44-3.56,4.35-7.06,4.62-9.23.09-.74-.12-1.28-.95-1.39-3.7-.46-8.52,8.51-10.54,13.43l-4.81-.6c2.84-5.84,5.63-11.69,8.52-17.53l4.67.58-1.77,3.63c2.01-2.61,4.69-3.73,6.95-3.45,2.17.27,3.55,1.99,3.27,4.26-.33,3.43-4.65,7.59-4.9,9.58-.08.6.25,1.02.85,1.09,1.8.22,5.12-3.07,8.02-7.5l1.76,2.47c-2.25,3.71-7.37,9.83-11.99,9.25-2.77-.34-3.99-2.23-3.7-4.59Z"/>
-      <path d="M408.25,134.85c-3.42,5.04-7.91,8.9-14.2,10.04l-.15.31c-3.46,6.4-8.39,8.68-12.7,7.94-3.4-.58-5.53-2.74-5.04-5.64.89-5.19,8.03-6.61,14.85-5.82l1.92-3.45c-1.34,1.19-3.29,1.56-4.9,1.29-3.08-.53-5.02-3.22-4.43-6.71.95-5.56,5.74-10.03,10.65-9.19,2.25.39,3.79,1.6,4.5,2.95l.83-1.56,4.68.8-7.99,14.89c3.8-1.24,6.86-3.6,10.28-8.4l1.69,2.56ZM389.33,144.84c-3.54-.32-8.17.54-8.57,2.83-.17.96.4,1.53,1.59,1.74,2.2.38,4.84-1.2,6.98-4.57ZM397.01,129.57c-.44-.74-1.65-1.7-2.89-1.91-3.21-.55-5.24,2.46-5.71,5.17-.3,1.74.45,2.91,1.96,3.17,2.75.47,4.86-3.23,6.63-6.42Z"/>
-      <path d="M425.46,138.86c-3.78,4.66-7.72,9.24-15.69,7.51-4.51-.98-7.46-4.29-6.43-9.02,1.29-5.96,6.53-10.78,12.45-9.5,3.6.78,4.93,3.83,4.34,6.57-1.17,5.42-7.8,6.51-12.17,4.46-.08,1.89,1.01,3.27,3.65,3.84,4.42.96,7.6-.78,12.24-6.54l1.61,2.68ZM408.68,136.03c2.84.95,6.55.13,7.14-2.36.27-1.04-.16-1.89-1.16-2.11-2.28-.49-4.72,1.55-5.97,4.47Z"/>
-      <path d="M441.91,143.35c-2.65,3.36-8.63,8.78-12.91,7.67-2.75-.71-3.68-3.07-3.08-5.37.72-2.79,2.87-5.32,5.6-8.6-.89-.28-1.94-.69-2.9-1.23-2.99,3.94-6.13,6.74-9.2,8.93-2.89,2.04-3.85-1.1-1.33-2.85,4.17-2.91,7.38-7.86,9.85-12.36l4.1,1.06c-.36.63-.7,1.21-1.1,1.83,2.1.98,5.8,2.13,7.53,2.53-2.68,3.3-6.96,8.64-7.49,10.71-.19.72.06,1.27.69,1.43,1.71.44,5.73-2.61,8.83-6.42l1.42,2.68Z"/>
-      <path d="M451.98,146.53c-2.77,3.31-8.86,8.52-13.19,7.25-6.93-2.03-1.06-9.78,5.23-18.17l4.65,1.36c-5.04,6.77-9.61,12.23-7.19,12.94,1.74.51,5.55-2.06,9.21-6.08l1.29,2.71ZM446.43,131.17c.62-2.1,2.92-3.51,4.84-2.95,1.34.39,2.04,1.66,1.64,3.01-.58,1.97-2.98,3.54-4.86,2.99-1.47-.43-2.02-1.71-1.63-3.05Z"/>
-      <path d="M463.43,156.78c-2.83,1.62-7.06,2.54-11.13,1.21-4.38-1.43-6.98-5.03-5.47-9.63,1.9-5.8,7.61-10.06,13.36-8.17,3.5,1.15,4.52,4.32,3.65,6.98-1.7,5.18-8.42,5.67-12.56,3.19-.27,1.87.67,3.35,3.23,4.2,2.52.83,6.02-.43,8.08-1.47l.84,3.71ZM452.29,147.54c2.72,1.28,6.51.76,7.33-1.57.38-1,.03-1.9-.94-2.22-2.21-.73-4.86,1.06-6.39,3.79Z"/>
-    </svg>
-  );
-}
 // Where an ingredient goes in the mix. Fixed rules first (flours and water in the autolyse, salt and levain in the mix, bassinage at the very end of the mix,
 // scald ingredients in the scald), then the ingredient's own "When added" setting, then the defaults: liquids with the autolyse, dry-group inclusions
 // (sugar, spices) in the mix, every other inclusion at fold 2. A fold the run does not have goes to the last fold (or the end of the mix when there are none).
@@ -626,7 +579,7 @@ function WhenSelect({ kind, value, def, folds, onChange }) {
 }
 
 // ---- Mix sheets: 4" x 6.5" portrait bench sheet per batch, one per Letter page with crop marks ----
-const MS_FORM = { w: 4, h: 6.5 }, MS_PAGE = { w: 8.5, h: 11 };
+const MS_FORM = { w: 4, h: 6.5 }, MS_PAGE = { w: 8.5, h: 11 }, MS_PAGE2 = { w: 11, h: 8.5, gap: 1 }; // 2-up: Letter landscape, two sheets side by side with room for crop marks
 // Eight hairline ticks that sit just OUTSIDE the form's four corners, each extending an edge line, so cutting through matching ticks gives exactly 4" x 6.5".
 const cropMarkRects = (x, y, w, h, gap = 0.07, len = 0.28, th = 0.011) => {
   const r = [];
@@ -639,7 +592,7 @@ const cropMarkRects = (x, y, w, h, gap = 0.07, len = 0.28, th = 0.011) => {
 const joinAnd = (xs) => (xs.length <= 1 ? (xs[0] || "") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]);
 // What goes on a mix sheet for one batch. Each line is placed by placeLine(): scald ingredients in a make-ahead scald band, flours and water in the autolyse,
 // salt and levain (plus anything set to Mix) in the final mix, bassinage last in the mix, and anything set to a fold in a band for that fold.
-function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp }) {
+function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp, mixDay }) {
   const sc = scaldInfo(t);
   const aMin = Math.max(0, Math.round((t && t.autolyse != null ? +t.autolyse : +params.autolyse) || 0));
   const nF = Math.max(0, Math.floor(+params.folds || 0));
@@ -695,7 +648,7 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp }) 
   const stepAt = (sc2) => DDT * sc2 + steps.reduce((a2, st) => a2 + Math.ceil(st.length / (SCH / sc2)) * SH * sc2 + SG * sc2, 0);
   const fitDown = (need) => { let v = 1; while (v > 0.5 && need(v) > 0.93 * avail) v = Math.round((v - 0.02) * 100) / 100; return v; };
   const scale = fitDown(ingAt), tscale = fitDown(stepAt);
-  return { n: i + 1, total, name: t.name, size: b.size, dough: b.dough, totalFlour: b.totalFlour, totalWater: b.totalWater, shape: proofInfo(t.shape).label, ddt, bands, steps, scale, tscale, warns };
+  return { n: i + 1, total, name: t.name, size: b.size, dough: b.dough, totalFlour: b.totalFlour, totalWater: b.totalWater, shape: proofInfo(t.shape).label, ddt, bands, steps, scale, tscale, warns, dateText: fmtMixDay(mixDay) };
 }
 function MixSheetForm({ L, tempUnit, onFit }) {
   const ref = useRef(null);
@@ -721,7 +674,7 @@ function MixSheetForm({ L, tempUnit, onFit }) {
     if (typeof document !== "undefined" && document.fonts && document.fonts.ready) document.fonts.ready.then(run);
     return () => { dead = true; };
   }, [sig]);
-  const field = (label) => <div className="ms-f"><span>{label}</span><i /></div>;
+  const field = (label, val) => <div className="ms-f"><span>{label}</span><i>{val ? <b data-k="msdate">{val}</b> : null}</i></div>;
   return (
     <div className="ms-form" ref={ref} data-k="msform" data-scale={L.scale} data-scale-t={L.tscale} style={{ "--ms-s": L.scale, "--ms-t": L.tscale }}>
       <div className="ms-clip" data-k="msclip" />
@@ -749,7 +702,7 @@ function MixSheetForm({ L, tempUnit, onFit }) {
         </div>
       </div>
       <div className="ms-bot">
-        <div className="ms-fr">{field("Date")}{field("Autolyse mixed (time)")}{field("Final mix (time)")}</div>
+        <div className="ms-fr">{field("Date", L.dateText)}{field("Autolyse mixed (time)")}{field("Final mix (time)")}</div>
         <div className="ms-fr">{field("Actual dough temp (°" + tempUnit + ")")}{field("pH after mix")}</div>
         <table className="ms-prog">
           <colgroup><col /><col style={{ width: "0.7in" }} /><col style={{ width: "0.7in" }} /><col style={{ width: "0.72in" }} /></colgroup>
@@ -768,32 +721,41 @@ function EquipmentTab({ equipment, setEquipment }) {
   const upd = (kind, id, patch) => setEquipment((e) => ({ ...e, [kind]: e[kind].map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
   const add = (kind) => setEquipment((e) => ({ ...e, [kind]: [...e[kind], kind === "mixers" ? { id: uid(), name: "New mixer", flourKg: 0 } : { id: uid(), name: "New oven", boule: 0, pullman1: 0, pullman2: 0 }] }));
   const del = (kind, id) => { if (arm !== id) { setArm(id); return; } setArm(null); setEquipment((e) => ({ ...e, [kind]: e[kind].filter((x) => x.id !== id) })); };
-  const num = (v, set, step) => <input type="number" min="0" step={step || 1} placeholder="0" value={v || ""} onChange={(e) => set(e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0))} />;
+  const num = (v, set, step, ph) => <input type="number" inputMode="decimal" min="0" step={step || 1} placeholder={ph || "0"} value={v || ""} onChange={(e) => set(e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0))} />;
+  const delBtn = (kind, id, f, label) => <button className={"eq-del" + (arm === id ? " armed" : "")} data-f={f} onClick={() => del(kind, id)}>{arm === id ? "Tap again to delete" : label}</button>;
   return (
     <div className="eq-wrap" data-k="equipmenttab">
-      <h3 className="eq-h">Equipment</h3>
-      <p className="eq-intro">Set these once; each run picks its mixer and oven on the Plan tab. A mixer is limited by the gross flour in a mix (your flours, scald flour and the levain's own flour). An oven holds a different number of each pan type.</p>
-      <h4 className="eq-sub">Mixers</h4>
-      {equipment.mixers.map((m) => (
-        <div className="eq-card" key={m.id} data-k="mixercard">
-          <div className="bl-field eq-name"><label>Name</label><input data-f="mxName" value={m.name} onChange={(e) => upd("mixers", m.id, { name: e.target.value })} /></div>
-          <div className="bl-field"><label>Max gross flour per mix (kg)</label>{num(m.flourKg, (v) => upd("mixers", m.id, { flourKg: v }), 0.5)}</div>
-          <button className={"eq-del" + (arm === m.id ? " armed" : "")} data-f="mxDel" onClick={() => del("mixers", m.id)}>{arm === m.id ? "Tap again to delete" : "Delete"}</button>
-        </div>
-      ))}
-      <button className="bl-add" data-f="mxAdd" onClick={() => add("mixers")}>+ Add mixer</button>
-      <h4 className="eq-sub">Ovens</h4>
-      {equipment.ovens.map((o) => (
-        <div className="eq-card" key={o.id} data-k="ovencard">
-          <div className="bl-field eq-name"><label>Name</label><input data-f="ovName" value={o.name} onChange={(e) => upd("ovens", o.id, { name: e.target.value })} /></div>
-          <div className="bl-field"><label>Boules / ovals per load</label>{num(o.boule, (v) => upd("ovens", o.id, { boule: Math.floor(v) }))}</div>
-          <div className="bl-field"><label>1 lb Pullmans per load</label>{num(o.pullman1, (v) => upd("ovens", o.id, { pullman1: Math.floor(v) }))}</div>
-          <div className="bl-field"><label>2 lb Pullmans per load</label>{num(o.pullman2, (v) => upd("ovens", o.id, { pullman2: Math.floor(v) }))}</div>
-          <button className={"eq-del" + (arm === o.id ? " armed" : "")} data-f="ovDel" onClick={() => del("ovens", o.id)}>{arm === o.id ? "Tap again to delete" : "Delete"}</button>
-        </div>
-      ))}
-      <button className="bl-add" data-f="ovAdd" onClick={() => add("ovens")}>+ Add oven</button>
-      <p className="eq-intro">A Pullman number left at 0 falls back to the boule number. Different pan types can share a load: a load is full when their shares add up to one oven.</p>
+      <div className="eq-head"><p className="eq-intro">Set these once. Each run picks its mixer and oven on Plan.</p></div>
+      <div className="eq-cols">
+        <section className="eq-col">
+          <h4 className="eq-sub">Mixers</h4>
+          {equipment.mixers.map((m) => (
+            <div className="eq-card" key={m.id} data-k="mixercard">
+              <div className="bl-field eq-name"><label>Name</label><input data-f="mxName" value={m.name} onChange={(e) => upd("mixers", m.id, { name: e.target.value })} /></div>
+              <div className="bl-field"><label>Max gross flour per mix (kg)</label>{num(m.flourKg, (v) => upd("mixers", m.id, { flourKg: v }), 0.5, "Not set")}</div>
+              <p className="eq-note">Counts your flours, scald flour and the levain's own flour.</p>
+              {delBtn("mixers", m.id, "mxDel", "Delete mixer")}
+            </div>
+          ))}
+          <button className="bl-add" data-f="mxAdd" onClick={() => add("mixers")}>+ Add mixer</button>
+        </section>
+        <section className="eq-col">
+          <h4 className="eq-sub">Ovens</h4>
+          {equipment.ovens.map((o) => (
+            <div className="eq-card" key={o.id} data-k="ovencard">
+              <div className="bl-field eq-name"><label>Name</label><input data-f="ovName" value={o.name} onChange={(e) => upd("ovens", o.id, { name: e.target.value })} /></div>
+              <div className="eq-trio">
+                <div className="bl-field"><label>Boules / ovals per load</label>{num(o.boule, (v) => upd("ovens", o.id, { boule: Math.floor(v) }))}</div>
+                <div className="bl-field"><label>1 lb Pullmans per load</label>{num(o.pullman1, (v) => upd("ovens", o.id, { pullman1: Math.floor(v) }), 1, "Same")}</div>
+                <div className="bl-field"><label>2 lb Pullmans per load</label>{num(o.pullman2, (v) => upd("ovens", o.id, { pullman2: Math.floor(v) }), 1, "Same")}</div>
+              </div>
+              <p className="eq-note">Loaves per load. A Pullman left empty uses the boule number. Different pan types can share a load: a load is full when their shares add up to one oven.</p>
+              {delBtn("ovens", o.id, "ovDel", "Delete oven")}
+            </div>
+          ))}
+          <button className="bl-add" data-f="ovAdd" onClick={() => add("ovens")}>+ Add oven</button>
+        </section>
+      </div>
     </div>
   );
 }
@@ -1188,6 +1150,48 @@ function ShopTab({ days }) {
 }
 
 // Preferences: switch optional modules on and off. Data behind a module is kept while it is off.
+const STARTER_KINDS = { standard: "Standard levain", sweet: "Sweet levain" };
+// Board layout: one card per starter. The first starter (the one the calibration below belongs to) is edited in detail underneath; extra starters are simple and feed a recipe's "seed starter" pick.
+function StartersOverview({ primary, patchPrimary, onFedPrimary, extras, setExtras, status, tempUnit }) {
+  const [arm, setArm] = useState(null);
+  const updX = (id, patch) => setExtras((xs) => xs.map((x) => (x.id === id ? { ...x, ...patch } : x)));
+  const addX = () => setExtras((xs) => [...xs, { id: uid(), name: "New starter", kind: "sweet", hyd: 50, ratio: "", flour: "", notes: "", lastFed: "" }]);
+  const delX = (id) => { if (arm !== id) { setArm(id); return; } setArm(null); setExtras((xs) => xs.filter((x) => x.id !== id)); };
+  const fedText = (iso) => { if (!iso) return "No feeding logged yet"; const n = dateDiffDays(iso, todayISO()); return "Fed " + (n === 0 ? "today" : n === 1 ? "yesterday" : n + " days ago"); };
+  const ratio = Math.max(0, +primary.mFlourRatio || 0), waterR = Math.round(ratio * (Math.max(0, +primary.mHyd || 0) / 100) * 10) / 10;
+  const flourLine = (primary.mFlour || []).map((f) => f.name).join(" · ");
+  return (
+    <div className="st-cards" data-k="starterlist">
+      <div className="st-card" data-k="startercard" data-kind="standard">
+        <div className="st-head"><h2>{primary.name}</h2><span className="st-tag">{STARTER_KINDS.standard}</span></div>
+        <span className={"st-fed " + status} data-k="starterfed">{fedText(primary.lastFed || todayISO())}</span>
+        <div className="st-row">
+          <div className="bl-field"><label>Feed ratio</label><input readOnly value={"1 : " + ratio + " : " + waterR} aria-label="Feed ratio (edit under Maintenance feed)" /></div>
+          <div className="bl-field"><label>Hydration</label><div className="wrap2"><input data-f="stHydP" type="number" min="0" value={primary.refHyd} onChange={(e) => patchPrimary({ refHyd: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
+        </div>
+        <div className="bl-field"><label>Flours</label><input readOnly value={flourLine || "—"} /></div>
+        <p className="st-note">{primary.notes || "Calibration and feed details are below."}</p>
+        <button className="rc-save st-log" data-f="stLogP" onClick={onFedPrimary}>Log a feeding</button>
+      </div>
+      {extras.map((x) => (
+        <div className="st-card" key={x.id} data-k="startercard" data-kind={x.kind}>
+          <div className="st-head"><input className="st-name" data-f="stName" aria-label="Starter name" value={x.name} onChange={(e) => updX(x.id, { name: e.target.value })} />
+            <select className="st-kind" data-f="stKind" aria-label="Kind" value={x.kind} onChange={(e) => updX(x.id, { kind: e.target.value })}>{Object.keys(STARTER_KINDS).map((k) => <option key={k} value={k}>{STARTER_KINDS[k]}</option>)}</select></div>
+          <span className={"st-fed" + (x.lastFed ? " fresh" : "")}>{fedText(x.lastFed)}</span>
+          <div className="st-row">
+            <div className="bl-field"><label>Feed ratio</label><input data-f="stRatio" placeholder="Not set" value={x.ratio || ""} onChange={(e) => updX(x.id, { ratio: e.target.value })} /></div>
+            <div className="bl-field"><label>Hydration</label><div className="wrap2"><input data-f="stHyd" type="number" min="0" value={x.hyd} onChange={(e) => updX(x.id, { hyd: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
+          </div>
+          <div className="bl-field"><label>Flour</label><input data-f="stFlour" value={x.flour || ""} onChange={(e) => updX(x.id, { flour: e.target.value })} /></div>
+          <div className="bl-field"><label>Notes</label><input data-f="stNotes" value={x.notes || ""} onChange={(e) => updX(x.id, { notes: e.target.value })} /></div>
+          <button className="rc-save st-log" data-f="stLog" onClick={() => updX(x.id, { lastFed: todayISO() })}>Log a feeding</button>
+          <button className={"eq-del" + (arm === x.id ? " armed" : "")} data-f="stDel" onClick={() => delX(x.id)}>{arm === x.id ? "Tap again to delete" : "Delete starter"}</button>
+        </div>
+      ))}
+      <button className="bl-add st-add" data-f="stAdd" onClick={addX}>+ Add starter</button>
+    </div>
+  );
+}
 function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
   const toggle = (m) => setModules((cur) => cleanModules({ ...cur, [m.key]: !cur[m.key] }));
   const idx = tempUnit === "F" ? 0 : 1;
@@ -1196,7 +1200,7 @@ function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, 
       <div className="pf2-col">
         <p className="eb bl-eb-sec">MODULES</p>
         <p className="pf2-note">Plan, Prep, Levain and Mix are always on. Turning a module off only hides it; nothing you entered is deleted.</p>
-        <div className="pf2-card">
+        <div className="pf2-card pf2-mods">
           {MODULES.map((m) => {
             const blocked = !!m.needs && !modules[m.needs];
             return (
@@ -1209,7 +1213,6 @@ function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, 
         </div>
       </div>
       <div className="pf2-col pf2-side">
-        <p className="pf2-note" data-k="buildid">BakeLab build {BUILD_ID}</p>
         <p className="eb bl-eb-sec">UNITS</p>
         <div className="pf2-card pf2-pad">
           <div className="pf2-txt"><b>Temperature</b><small>Used on every screen</small></div>
@@ -1238,6 +1241,7 @@ function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, 
         </div>
         <p className="eb bl-eb-sec">LEVAIN</p>
         <button className="pf2-link" data-f="levain-settings" onClick={onOpenStarters}><span><b>Levain settings</b><small>Feed ratios, flours and hydration live on Starters</small></span><i aria-hidden="true">›</i></button>
+        <p className="pf2-note" data-k="buildid">BakeLab build {BUILD_ID}</p>
       </div>
     </div>
   );
@@ -1653,7 +1657,9 @@ const ingLines = (t) => {
 const benchLines = (t, b) => ingLines(t).filter((l) => l.pct > 0 && l.key !== "lsg").map((l) => (l.key === "levain" && (b.weights.lsg || 0) > 0 ? { ...l, g: (b.weights.levain || 0) + b.weights.lsg, sugarG: b.weights.lsg } : { ...l, g: b.weights[l.key] }));
 // Scald buffer: cook a little extra so pot loss can't leave the dough short. The dough still takes the exact amount.
 const SCALD_BUF_DEFAULT = 5;
-const BUILD_ID = "2026-12-02 n"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const LOGO_WORD = "data:image/png;base64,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";
+const LOGO_BTN = "data:image/png;base64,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";
+const BUILD_ID = "2026-12-06 z8"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -1670,25 +1676,6 @@ const scaldAmounts = (t, b) => {
 };
 
 // id-independent signature of a formula, with main flour normalized
-const formulaKey = (r) => JSON.stringify({
-  lw: +r.loafWeight, sh: r.shape || "round", w: +r.water, s: +r.salt, lv: +r.levain,
-  lh: +r.levHyd || 80, li: +r.levInoc || 10, ri: +r.levRefInoc || 10, lb: +r.levBuildHrs || 5, lr: +r.levRefTemp || 24, lwh: +r.levWhole || 0, lsh: +r.levSeedHyd || 0, ls: +r.levSugar || 0, ln: (+r.levSugar || 0) > 0 ? normName(levSugarName(r)) : "", lxn: r.levExpNote || "", bt: +r.bakeTemp || 245, bm: +r.bakeMin || 45, sm: +r.steamMin || 20, au: +r.autolyse || 45, cn: r.calNote || "",
-  fl: r.flours.map((f, i) => [f.name, i === 0 ? mainPct(r) : +f.pct || 0]),
-  inc: r.inclusions.map((f) => [f.name, +f.pct || 0, incWaterPct(f)]),
-  lq: (r.liquids || []).map((l) => [l.name, +l.pct || 0, +l.factor || 100]),
-  bs: !!r.bassinage, bp: +r.bassinagePct || 0, sd: scaldKeyPart(r),
-});
-
-// signature of the base dough only (flours + hydration + salt + levain build + autolyse + DDT); inclusions / loaf weight / shape / bake ignored
-const baseDoughKey = (r) => JSON.stringify({
-  w: +r.water || 0, s: +r.salt || 0, lv: +r.levain || 0,
-  lh: +r.levHyd || 80, li: +r.levInoc || 10, ri: +r.levRefInoc || 10, lb: +r.levBuildHrs || 5, lr: +r.levRefTemp || 24, lwh: +r.levWhole || 0, lsh: +r.levSeedHyd || 0, ls: +r.levSugar || 0, ln: (+r.levSugar || 0) > 0 ? normName(levSugarName(r)) : "",
-  au: +r.autolyse || 45, dt: Math.round((+r.ddt || DDT_DEFAULT_C) * 10) / 10,
-  fl: r.flours.map((f, i) => [f.name, i === 0 ? mainPct(r) : +f.pct || 0]),
-  lq: (r.liquids || []).map((l) => [l.name, +l.pct || 0, +l.factor || 100]),
-  bs: !!r.bassinage, bp: +r.bassinagePct || 0, sd: scaldKeyPart(r),
-});
-
 const buildStages = (p) => {
   const s = [];
   s.push({ name: "Autolyse", min: +p.autolyse, active: false });
@@ -1704,9 +1691,9 @@ const buildStages = (p) => {
 const parseTime = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 const fmtClock = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "p" : "a"; h = h % 12; if (h === 0) h = 12; return `${h}:${String(m).padStart(2, "0")}${ap}`; };
 const fmtDur = (min) => { const t = Math.round(+min || 0); if (t < 60) return `${t}m`; const h = Math.floor(t / 60), m = t % 60; return m ? `${h}h ${m}m` : `${h}h`; };
-const fmtG = (x) => { if (!x) return "—"; const v = Math.round(x * 10) / 10; return v >= 10 ? String(Math.round(v)) : String(v); };
+const withCommas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+const fmtG = (x) => { if (!x) return "—"; const v = Math.round(x * 10) / 10; return v >= 10 ? withCommas(Math.round(v)) : String(v); };
 const fmtKg = (g) => (g / 1000).toFixed(2) + "kg";
-const fmtTemp = (c) => (Math.round(c * 10) / 10) + "°C";
 const fmtWt = (g) => (g >= 1000 ? (g / 1000).toFixed(2) + " kg" : Math.round(g) + " g");
 // Egg conversions: grams of shelled egg per unit (large whole egg 50 g, yolk 18 g, white 33 g). Shell colour does not change the weight.
 const EGG_G = { whole: 50, yolk: 18, white: 33 };
@@ -1735,22 +1722,26 @@ const TIMER_PHASES = [
   { key: "sf4", label: "Stretch & Fold 4", short: "S&F 4" },
   { key: "bulk", label: "Bulk Ferment", short: "Bulk" },
 ];
-const phLabel = (ph) => { const p = TIMER_PHASES.find((x) => x.key === ph); return p ? p.label : ph; };
 const fmtMMSS = (ms) => { if (ms < 0) ms = 0; const t = Math.round(ms / 1000); const m = Math.floor(t / 60), ss = t % 60; return m + ":" + String(ss).padStart(2, "0"); };
 
-function TimerTab({ batches, types, params, dayId }) {
+const CUSTOM_PH = "__custom";
+function TimerTab({ batches, types, params, dayId, stayAwake, setStayAwake, wakeMode, active = true, onOpen }) {
   const SKEY = "bakelab-timers-v1:" + (dayId || "none");
   const [timers, setTimers] = useState({});
   const [durs, setDurs] = useState(() => ({ postmix: +params.restBetween || 50, sf1: +params.restBetween || 50, sf2: +params.restBetween || 50, sf3: +params.restBetween || 50, sf4: +params.restBetween || 50, bulk: +params.bulkRest || 90 }));
   const [custom, setCustom] = useState([]);
+  const [menu, setMenu] = useState(null); // batch whose phase menu is open
+  const [edit, setEdit] = useState({}); // batches showing the custom-minutes editor
+  const [cust, setCust] = useState({}); // custom minutes per batch
+  const [showDurs, setShowDurs] = useState(false);
   const [, setTick] = useState(0);
-  const acRef = useRef(null), beepRef = useRef(null), wakeRef = useRef(null);
+  const acRef = useRef(null), beepRef = useRef(null);
 
   useEffect(() => { try { const raw = localStorage.getItem(SKEY); if (raw) { const o = JSON.parse(raw); setTimers(o && o.timers ? o.timers : {}); if (o && o.durs) setDurs((d) => ({ ...d, ...o.durs })); setCustom(o && Array.isArray(o.custom) ? o.custom : []); } else { setTimers({}); setCustom([]); } } catch (e) { setTimers({}); } }, [SKEY]);
   useEffect(() => { try { localStorage.setItem(SKEY, JSON.stringify({ timers, durs, custom })); } catch (e) {} }, [SKEY, timers, durs, custom]);
 
   const hasTimers = Object.keys(timers).length > 0;
-  useEffect(() => { if (!hasTimers) return; const id = setInterval(() => setTick((t) => t + 1), 1000); return () => clearInterval(id); }, [hasTimers]);
+  useEffect(() => { if (!hasTimers) return; const id = setInterval(() => setTick((t) => t + 1), 250); return () => clearInterval(id); }, [hasTimers]);
 
   const ensureAudio = () => { try { if (!acRef.current) acRef.current = new (window.AudioContext || window.webkitAudioContext)(); if (acRef.current.state === "suspended") acRef.current.resume(); } catch (e) {} };
   const beep = () => { const ac = acRef.current; if (!ac) return; try { const o = ac.createOscillator(), g = ac.createGain(); o.type = "square"; o.frequency.value = 880; o.connect(g); g.connect(ac.destination); const t = ac.currentTime; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.32, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34); o.start(t); o.stop(t + 0.36); } catch (e) {} };
@@ -1760,92 +1751,122 @@ function TimerTab({ batches, types, params, dayId }) {
   const ringing = entries.some((e) => e.done);
   useEffect(() => { if (!ringing) { if (beepRef.current) { clearInterval(beepRef.current); beepRef.current = null; } return; } beep(); const id = setInterval(beep, 1100); beepRef.current = id; return () => { clearInterval(id); beepRef.current = null; }; }, [ringing]);
 
-  useEffect(() => {
-    const acquire = async () => { try { if (hasTimers && "wakeLock" in navigator && document.visibilityState === "visible") wakeRef.current = await navigator.wakeLock.request("screen"); } catch (e) {} };
-    const onVis = () => { if (document.visibilityState === "visible" && hasTimers) acquire(); };
-    if (hasTimers) acquire();
-    document.addEventListener("visibilitychange", onVis);
-    return () => { document.removeEventListener("visibilitychange", onVis); try { if (wakeRef.current) { wakeRef.current.release(); wakeRef.current = null; } } catch (e) {} };
-  }, [hasTimers]);
-
   const allPhases = TIMER_PHASES.concat(custom.map((c) => ({ key: c.key, label: c.label, short: c.label })));
-  const labelOf = (ph) => { const p = allPhases.find((x) => x.key === ph); return p ? p.label : ph; };
+  const labelOf = (ph) => { if (ph === CUSTOM_PH) return "Custom"; const p = allPhases.find((x) => x.key === ph); return p ? p.label : ph; };
   const phaseDur = (ph) => { if (ph in durs) return durs[ph] || 0; const c = custom.find((x) => x.key === ph); return c ? (+c.dur || 0) : 0; };
   const durFor = (b, ph) => ph === "autolyse" ? (+((types[b.ti] && types[b.ti].autolyse)) || +params.autolyse || 45) : phaseDur(ph);
   const addCustom = () => setCustom((c) => [...c, { key: "c" + Date.now(), label: "Custom " + (c.length + 1), dur: 20 }]);
   const removeCustom = (key) => { setCustom((c) => c.filter((x) => x.key !== key)); setTimers((t) => { const n = {}; for (const k in t) { if (!k.endsWith(":" + key)) n[k] = t[k]; } return n; }); };
   const setCustomLabel = (key, label) => setCustom((c) => c.map((x) => x.key === key ? { ...x, label } : x));
   const setCustomDur = (key, dur) => setCustom((c) => c.map((x) => x.key === key ? { ...x, dur } : x));
-  const start = (bi, ph) => { ensureAudio(); const m = durFor(batches[bi], ph); if (m <= 0) return; setTimers((t) => { const n = {}; for (const k in t) { if (!k.startsWith(bi + ":")) n[k] = t[k]; } n[bi + ":" + ph] = { end: Date.now() + m * 60000, dur: m * 60000 }; return n; }); };
+  const start = (bi, ph, over) => { ensureAudio(); setMenu(null); setEdit((o) => ({ ...o, [bi]: false })); const m = over != null ? over : durFor(batches[bi], ph); if (m <= 0) return; setTimers((t) => { const n = {}; for (const k in t) { if (!k.startsWith(bi + ":")) n[k] = t[k]; } n[bi + ":" + ph] = { end: Date.now() + m * 60000, dur: m * 60000 }; return n; }); };
   const cancel = (k) => setTimers((t) => { const n = { ...t }; delete n[k]; return n; });
   const nextPhase = (ph) => { const nF = +params.folds || 4; let ni = allPhases.findIndex((p) => p.key === ph) + 1; while (ni < allPhases.length) { const p = allPhases[ni]; const mm = p.key.match(/^sf(\d)$/); if ((mm && +mm[1] > nF) || phaseDur(p.key) <= 0) { ni++; continue; } return p; } return null; };
-
-  const active = entries.filter((e) => !e.done).sort((a, b) => a.remaining - b.remaining);
-  const done = entries.filter((e) => e.done);
+  useEffect(() => { if (menu === null) return; const off = (e) => { if (!e.target.closest || !e.target.closest("[data-k=tmmenu],[data-f=tm-phase]")) setMenu(null); }; const esc = (e) => { if (e.key === "Escape") setMenu(null); }; document.addEventListener("pointerdown", off); document.addEventListener("keydown", esc); return () => { document.removeEventListener("pointerdown", off); document.removeEventListener("keydown", esc); }; }, [menu]);
 
   if (!batches.length) return <div className="bl-panel"><div className="bl-timer-empty">No batches yet — set loaves on the Plan tab first.</div></div>;
 
-  return (<>
-    {done.length > 0 && (
-      <div className="bl-panel bl-timer-done">
-        {done.map((e) => { const np = nextPhase(e.ph); return (
-          <div className="td-row" key={e.k}>
-            <div className="td-info"><span className="td-b">B{e.bi + 1}</span><span className="td-ph">{labelOf(e.ph)}</span><span className="td-done">DONE</span></div>
-            <div className="td-acts">
-              {np && <button className="td-next" onClick={() => { start(e.bi, np.key); cancel(e.k); }}>Start {np.label} ▶</button>}
-              <button className="td-stop" onClick={() => cancel(e.k)}>{np ? "Stop" : "Stop ✓"}</button>
+  const doneNow = entries.filter((e) => e.done);
+  const popup = !active && doneNow.length > 0 && (
+    <div className="tm-pop" role="alertdialog" aria-label="Timer finished" data-k="timerpopup">
+      <div className="tm-pop-in">
+        {doneNow.map((e) => { const b = batches[e.bi]; const np = nextPhase(e.ph); return (
+          <div className="tm-pop-card" key={e.k} data-k="popupcard">
+            <div className="tm-pop-top"><span className="tm-b">B{e.bi + 1}</span><span className="tm-nm">{b ? b.name : ""}</span></div>
+            <div className="tm-pop-ph">{labelOf(e.ph)}</div>
+            <div className="tm-pop-done">DONE</div>
+            <div className="tm-acts">
+              {np && <button className="tm-go" data-f="pop-next" onClick={() => start(e.bi, np.key)}>Start {np.label} ▶</button>}
+              <button className="tm-stop" data-f="pop-stop" onClick={() => cancel(e.k)}>{np ? "Stop" : "Stop ✓"}</button>
             </div>
           </div>
         ); })}
+        {onOpen && <button className="tm-pop-open" data-f="pop-open" onClick={onOpen}>Open Timers</button>}
+      </div>
+    </div>
+  );
+  return (<>
+    <div style={active ? undefined : { display: "none" }} data-k="timerwrap">
+    <div className="mx-chips tm-chips">
+      <button className={"mx-chip awake" + (stayAwake ? " on" : "")} aria-pressed={stayAwake} data-f="awake" onClick={() => setStayAwake((v) => !v)}>
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+        Screen awake
+      </button>
+    </div>
+    {stayAwake && (
+      <div className={"bl-awake-note" + (wakeMode === "none" ? " bad" : "")}>
+        {wakeMode === "lock" && "Screen stays on while this page is open."}
+        {wakeMode === "video" && "Screen stays on while this page is open (compatibility mode)."}
+        {wakeMode === "" && "Starting…"}
+        {wakeMode === "none" && "Couldn’t keep the screen on from here. On iPhone: Settings › Display & Brightness › Auto-Lock › Never, while you mix."}
       </div>
     )}
-    <div className="bl-panel">
-      <h3>Active timers</h3>
-      {active.length === 0 ? <div className="bl-timer-empty">No timers running. Start one below.</div> : (
-        <div className="bl-timer-active">
-          {active.map((e) => { const pct = Math.max(0, Math.min(100, 100 * (1 - e.remaining / e.dur))); return (
-            <div className="ta-card" key={e.k}>
-              <div className="ta-top"><span className="ta-b">B{e.bi + 1}</span><span className="ta-ph">{labelOf(e.ph)}</span></div>
-              <div className="ta-time">{fmtMMSS(e.remaining)}</div>
-              <div className="ta-bar"><div className="ta-fill" style={{ width: pct + "%" }} /></div>
-              <button className="ta-cancel" onClick={() => cancel(e.k)}>Cancel</button>
+    <div className="tm-stack" data-k="timerstack" data-n={Math.min(batches.length, 6)}>
+      {batches.map((b, bi) => {
+        const en = entries.find((e) => e.bi === bi);
+        const state = en ? (en.done ? "done" : "run") : "idle";
+        const editing = state === "idle" && !!edit[bi];
+        const pct = en && !en.done ? Math.max(0, Math.min(100, 100 * (1 - en.remaining / en.dur))) : en ? 100 : 0;
+        const np = en && en.done ? nextPhase(en.ph) : null;
+        const cm = cust[bi] ?? 20;
+        const pickLabel = en ? labelOf(en.ph) + (en.ph === CUSTOM_PH ? " · " + Math.round(en.dur / 60000) + " min" : "") : editing ? "Custom time · minutes" : "Choose phase";
+        return (
+          <div className={"tm-card " + state + (menu === bi ? " open" : "")} key={bi} data-k="timercard" data-state={state}>
+            <div className="tm-top">
+              <div className="tm-bn"><span className="tm-b">B{bi + 1}</span><span className="tm-nm">{b.name}</span></div>
+              <button className="tm-sel" data-f="tm-phase" aria-haspopup="listbox" aria-expanded={menu === bi} aria-label={"Phase for batch " + (bi + 1)} onClick={() => setMenu(menu === bi ? null : bi)}>{pickLabel}</button>
+              {menu === bi && (
+                <ul className="tm-menu" role="listbox" data-k="tmmenu">
+                  {allPhases.map((p) => { const m = durFor(b, p.key); return (
+                    <li key={p.key}><button role="option" aria-selected={!!en && en.ph === p.key} className={"tm-opt" + (en && en.ph === p.key ? " on" : "")} data-f="tm-opt" data-v={p.key} disabled={m <= 0} onClick={() => start(bi, p.key)}><span>{p.label}</span><em>{m > 0 ? m + " min" : "skip"}</em></button></li>
+                  ); })}
+                  <li><button role="option" className="tm-opt custom" data-f="tm-opt" data-v={CUSTOM_PH} onClick={() => { if (en) cancel(en.k); setMenu(null); setEdit((o) => ({ ...o, [bi]: true })); }}><span>Custom time…</span><em>set minutes</em></button></li>
+                </ul>
+              )}
             </div>
-          ); })}
+            {editing ? (
+              <div className="tm-cust" data-k="tmcustom">
+                <button className="tm-step" data-f="tm-cminus" aria-label="5 minutes less" disabled={cm <= 1} onClick={() => setCust((o) => ({ ...o, [bi]: Math.max(1, cm - 5 < 1 ? 1 : cm - 5) }))}>−</button>
+                <input className="tm-cin" data-f="tm-cmin" type="number" inputMode="numeric" min="1" aria-label="Custom minutes" value={cm} onChange={(e) => setCust((o) => ({ ...o, [bi]: Math.max(0, Math.min(999, Math.floor(Number(e.target.value) || 0))) }))} />
+                <button className="tm-step" data-f="tm-cplus" aria-label="5 minutes more" disabled={cm >= 999} onClick={() => setCust((o) => ({ ...o, [bi]: Math.min(999, cm + 5) }))}>+</button>
+                <span className="tm-cu">min</span>
+              </div>
+            ) : (
+              <div className="tm-time" data-k="timertime" aria-live="off">{state === "done" ? "DONE" : en ? fmtMMSS(en.remaining) : "0:00"}</div>
+            )}
+            <div className="tm-bar"><div className="tm-fill" style={{ width: pct + "%" }} /></div>
+            <div className="tm-acts">
+              {state === "idle" && !editing && <div className="tm-hint">Pick a phase to start it</div>}
+              {editing && <><button className="tm-go" data-f="tm-cstart" disabled={cm <= 0} onClick={() => start(bi, CUSTOM_PH, cm)}>Start</button><button className="tm-stop" data-f="tm-cback" onClick={() => setEdit((o) => ({ ...o, [bi]: false }))}>Back</button></>}
+              {state === "run" && <button className="tm-stop" data-f="tm-cancel" onClick={() => cancel(en.k)}>Cancel</button>}
+              {state === "done" && np && <button className="tm-go" data-f="tm-next" onClick={() => { start(bi, np.key); }}>Start {np.label} ▶</button>}
+              {state === "done" && <button className="tm-stop" data-f="tm-dismiss" onClick={() => cancel(en.k)}>{np ? "Stop" : "Stop ✓"}</button>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+    <button className={"tm-durbtn" + (showDurs ? " on" : "")} data-f="tm-durs" aria-expanded={showDurs} onClick={() => setShowDurs((v) => !v)}>{showDurs ? "Hide phase times" : "Phase times"}</button>
+    {showDurs && (
+      <div className="bl-panel tm-durs" data-k="phasetimes">
+        <div className="bl-timer-durnote">Autolyse pulls from each recipe. Set the rest here — they apply to every batch. Set any phase to <b>0</b> to skip it (Next jumps past it).</div>
+        <div className="bl-timer-durs">
+          {["postmix", "sf1", "sf2", "sf3", "sf4", "bulk"].map((p) => (
+            <label key={p} className="dur-cell"><span>{labelOf(p)}</span><input type="number" min="0" inputMode="numeric" value={durs[p]} onChange={(e) => setDurs((d) => ({ ...d, [p]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }))} /></label>
+          ))}
+          {custom.map((c) => (
+            <div key={c.key} className="dur-cell dur-custom">
+              <input className="dur-label" value={c.label} placeholder="Phase name" onChange={(e) => setCustomLabel(c.key, e.target.value)} />
+              <div className="dur-cw"><input type="number" min="0" value={c.dur} onChange={(e) => setCustomDur(c.key, Math.max(0, Math.floor(Number(e.target.value) || 0)))} /><button className="dur-x" title="Remove phase" onClick={() => removeCustom(c.key)}>×</button></div>
+            </div>
+          ))}
         </div>
-      )}
-    </div>
-    <div className="bl-panel">
-      <h3>Start a timer</h3>
-      <div className="bl-timer-durnote">Autolyse pulls from each recipe. Set the rest here — they apply to every batch. Set any phase to <b>0</b> to skip it (Next jumps past it).</div>
-      <div className="bl-timer-durs">
-        {["postmix", "sf1", "sf2", "sf3", "sf4", "bulk"].map((ph) => (
-          <label key={ph} className="dur-cell"><span>{labelOf(ph)}</span><input type="number" min="0" value={durs[ph]} onChange={(e) => setDurs((d) => ({ ...d, [ph]: Math.max(0, Math.floor(Number(e.target.value) || 0)) }))} /></label>
-        ))}
-        {custom.map((c) => (
-          <div key={c.key} className="dur-cell dur-custom">
-            <input className="dur-label" value={c.label} placeholder="Phase name" onChange={(e) => setCustomLabel(c.key, e.target.value)} />
-            <div className="dur-cw"><input type="number" min="0" value={c.dur} onChange={(e) => setCustomDur(c.key, Math.max(0, Math.floor(Number(e.target.value) || 0)))} /><button className="dur-x" title="Remove phase" onClick={() => removeCustom(c.key)}>×</button></div>
-          </div>
-        ))}
+        <button className="bl-addphase" onClick={addCustom}>+ Add phase timer</button>
+        <div className="bl-note">Timers run off the clock, so they stay accurate through a screen-off or tab switch. Turn on Screen awake to keep this display lit. The alarm sounds while BakeLab is open on this device.</div>
       </div>
-      <button className="bl-addphase" onClick={addCustom}>+ Add phase timer</button>
-      <div className="bl-timer-grid">
-        {batches.map((b, bi) => (
-          <div className="tg-row" key={bi}>
-            <div className="tg-bn"><span className="tg-b">B{bi + 1}</span><span className="tg-nm">{b.name}</span></div>
-            <div className="tg-cells">
-              {allPhases.map((p) => { const k = bi + ":" + p.key; const tm = timers[k]; const run = tm && Date.now() < tm.end; const rng = tm && Date.now() >= tm.end; const m = durFor(b, p.key); return (
-                <button key={p.key} className={"tg-cell" + (run ? " running" : "") + (rng ? " ringing" : "")} onClick={() => (run ? cancel(k) : start(bi, p.key))} disabled={m <= 0}>
-                  <span className="tg-ph">{p.short}</span>
-                  <span className="tg-d">{run ? fmtMMSS(tm.end - Date.now()) : rng ? "done" : m <= 0 ? "skip" : m + "m"}</span>
-                </button>
-              ); })}
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="bl-note">Tap a phase to start its countdown; tap a running phase to cancel it. Timers run off the clock, so they stay accurate through a screen-off or tab switch, and the screen is held awake while any timer is running. The alarm sounds while BakeLab is open on this device.</div>
+    )}
     </div>
+    {popup}
   </>);
 }
 
@@ -1856,12 +1877,15 @@ export default function App() {
   const [remixes, setRemixes] = useState([]);
   const [ingredients, setIngredients] = useState([]);
   const [starter, setStarter] = useState(DEFAULT_STARTER);
+  const [extraStarters, setExtraStarters] = useState([]); // starters beyond the first (e.g. a sweet levain); the first keeps the calibration
   const patchStarter = (patch) => setStarter((s) => ({ ...s, ...patch }));
   const patchStarterMFlour = (idx, patch) => setStarter((s) => { const f = [...(s.mFlour || [])]; f[idx] = { ...f[idx], ...patch }; return { ...s, mFlour: f }; });
   const addStarterMFlour = () => setStarter((s) => ({ ...s, mFlour: [...(s.mFlour || []), { id: uid(), name: "Flour", pct: 0 }] }));
   const removeStarterMFlour = (idx) => setStarter((s) => ({ ...s, mFlour: (s.mFlour || []).filter((_, i) => i !== idx) }));
   const patchStarterHydCal = (idx, patch) => setStarter((s) => { const c = [...(s.hydCal || [])]; c[idx] = { ...c[idx], ...patch }; return { ...s, hydCal: c }; });
   const patchStarterWholeCal = (idx, patch) => setStarter((s) => { const c = [...(s.wholeCal || [])]; c[idx] = { ...c[idx], ...patch }; return { ...s, wholeCal: c }; });
+  const starterPickId = (r) => { const x = r && r.levSeedName ? extraStarters.find((e) => e.name === r.levSeedName) : null; return x ? x.id : ""; };
+  const starterPickPatch = (id) => { const x = extraStarters.find((e) => e.id === id); return x ? { levSeedName: x.name, levSeedHyd: +x.hyd || "" } : { levSeedName: "", levSeedHyd: "" }; };
   const markFedToday = () => setStarter((s) => ({ ...s, lastFed: todayISO() }));
   const [homeTab, setHomeTab] = useState("bakedays");
   const lastLib = useRef("recipes"), prevHome = useRef("bakedays");
@@ -1916,7 +1940,6 @@ export default function App() {
   const q10 = Math.max(1.05, +starter.q10 || 2);
   const [tempUnit, setTempUnit] = useState("F");
   const [feedMode, setFeedMode] = useState("auto");
-  const [levCombine, setLevCombine] = useState(false);
   const [levComb, setLevComb] = useState({});
   const [prepStatus, setPrepStatus] = useState({});
   const [buySnap, setBuySnap] = useState([]);
@@ -1985,22 +2008,23 @@ export default function App() {
   const handleDayDateChange = (nv) => {
     if (!nv) return;
     // mix day drives everything: bake session i lands at mix + (i+1) days
-    const nBake = slots.length ? Math.max(1, ...slots.map((s) => (s.sessions || []).length || 1)) : 1;
     setSlots((ss) => ss.map((s) => {
       const sess = (s.sessions && s.sessions.length) ? s.sessions : [{ id: uid(), date: addDaysISO(nv, 1), loaves: 0 }];
       return { ...s, sessions: sess.map((x, i) => ({ ...x, date: addDaysISO(nv, i + 1) })) };
     }));
     setDayDate(nv);
-    setDayName(buildRunName(nv, nBake));
+    setDayName(buildRunName(nv, 2));
   };
   const [drag, setDrag] = useState(null);
   const [hover, setHover] = useState(null);
   const [tab, setTab] = useState("plan");
   const [sheetTi, setSheetTi] = useState(null);
   const [showTiming, setShowTiming] = useState(false);
-  const [navShow, setNavShow] = useState(false);
-  const [showCal, setShowCal] = useState(false);
   const [activeBatch, setActiveBatch] = useState(null);
+  const [msPer, setMsPer] = useState(() => { try { return localStorage.getItem("bakelab-ms-per") === "1" ? 1 : 2; } catch (e) { return 2; } });
+  const chooseMsPer = (n) => { setMsPer(n); try { localStorage.setItem("bakelab-ms-per", String(n)); } catch (e) {} };
+  const [mixAll, setMixAll] = useState(() => { try { return localStorage.getItem("bakelab-mix-all") === "1"; } catch (e) { return false; } });
+  const toggleMixAll = () => setMixAll((v) => { const n = !v; try { localStorage.setItem("bakelab-mix-all", n ? "1" : "0"); } catch (e) {} return n; });
   const [weighed, setWeighed] = useState({});
   const [doneBatches, setDoneBatches] = useState([]);
   const [calcOpen, setCalcOpen] = useState(false);
@@ -2062,7 +2086,6 @@ export default function App() {
     setAmbientTemp(typeof d.ambientTemp === "number" ? d.ambientTemp : 21);
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
-    setLevCombine(!!d.levCombine);
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
@@ -2147,37 +2170,6 @@ export default function App() {
     return { list, summaries };
   }, [types, maxBatch, doughBuffer, doughBufferPct, mixerFlourCapG, starter.refHyd]);
 
-  // recipes that share a base dough -> combined mix guidance (additive; does not touch the batch/levain engine)
-  const baseDoughGroups = useMemo(() => {
-    const dbF = 1 + (doughBuffer ? Math.max(0, Math.min(25, +doughBufferPct || 0)) : 0) / 100;
-    const groups = {};
-    types.forEach((t, ti) => {
-      const loaves = Math.max(0, Math.floor(+t.loaves || 0));
-      if (loaves <= 0) return;
-      const lines = ingLines(t);
-      const TP = lines.reduce((a, l) => a + l.pct, 0);
-      const W = Math.max(0, +t.loafWeight || 0);
-      const unitPerLoaf = TP > 0 ? W / TP : 0;
-      let BP = 0; const basePcts = {}; const inc = [];
-      lines.forEach((l) => {
-        if (l.key.indexOf("in_") === 0) { if (l.pct > 0) inc.push({ name: l.name, g: unitPerLoaf * l.pct * loaves }); }
-        else { BP += l.pct; basePcts[l.name] = (basePcts[l.name] || 0) + l.pct; }
-      });
-      const baseDoughPerLoaf = unitPerLoaf * BP;
-      const k = baseDoughKey(t);
-      if (!groups[k]) groups[k] = { key: k, BP, basePcts, members: [], totalBase: 0, mixOrder: t.mixOrder || 99, flourPerG: BP > 0 ? grossFlourUnits(t, starter.refHyd) / BP : 0 };
-      groups[k].members.push({ ti, name: t.name, loaves, inc });
-      groups[k].totalBase += baseDoughPerLoaf * loaves * dbF;
-      groups[k].mixOrder = Math.min(groups[k].mixOrder, t.mixOrder || 99);
-    });
-    const cap = maxBatch > 0 ? maxBatch : 0;
-    return Object.values(groups).filter((g) => g.members.length >= 2).sort((a, b) => a.mixOrder - b.mixOrder).map((g) => {
-      const byFlour = mixerFlourCapG > 0 && g.flourPerG > 0;
-      const nBatches = byFlour ? Math.max(1, Math.ceil(g.totalBase * g.flourPerG / mixerFlourCapG)) : (cap > 0 ? Math.max(1, Math.ceil(g.totalBase / cap)) : 1);
-      const weighOut = Object.keys(g.basePcts).map((name) => ({ name, g: g.BP > 0 ? g.totalBase * g.basePcts[name] / g.BP : 0 }));
-      return { key: g.key, members: g.members, totalBase: g.totalBase, nBatches, weighOut, cap, byFlour, flourCapKg: mixerFlourCapG / 1000 };
-    });
-  }, [types, maxBatch, doughBuffer, doughBufferPct, mixerFlourCapG, starter.refHyd]);
 
   const totalBatches = Math.max(1, plan.list.length);
 
@@ -2197,6 +2189,7 @@ export default function App() {
             else if (Array.isArray(gc.library) && gc.library.every((x) => Array.isArray(x.flours))) setCoreRecipes(gc.library); // migrate
             if (Array.isArray(gc.remixes)) setRemixes(gc.remixes);
             if (gc.starter && typeof gc.starter === "object") setStarter({ ...DEFAULT_STARTER, ...gc.starter });
+            if (Array.isArray(gc.extraStarters)) setExtraStarters(gc.extraStarters.filter((x) => x && typeof x === "object" && x.id));
             if (Array.isArray(gc.inocCal) && gc.inocCal.length === 2) setInocCal(gc.inocCal);
             else if (typeof gc.inocDoubleHrs === "number") setInocCal([{ inoc: 10, hrs: 5 }, { inoc: 5, hrs: 5 + gc.inocDoubleHrs }]);
             if (gc.tempUnit === "C" || gc.tempUnit === "F") setTempUnit(gc.tempUnit);
@@ -2255,7 +2248,7 @@ export default function App() {
     })();
   }, []);
   // persist shared globals
-  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn }); }, [coreRecipes, remixes, ingredients, starter, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, loaded]);
+  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, loaded]);
   // a hidden module can never be the place the app opens on (a saved location, or a module switched off while open)
   useEffect(() => {
     if (!loaded) return;
@@ -2275,11 +2268,11 @@ export default function App() {
     try { localStorage.setItem(LASTLOC_KEY, JSON.stringify({ view, dayId: currentDayId, tab, homeTab })); } catch (e) {}
   }, [loaded, view, currentDayId, tab, homeTab]);
 
-  // stay awake: held only while the toggle is on AND you're on a run's Mix tab; releases when you leave or hide the app
+  // stay awake: held only while the toggle is on AND you're on a run's Mix or Timers tab; releases when you leave or hide the app
   const [stayAwake, setStayAwake] = useState(false);
   const [wakeMode, setWakeMode] = useState(""); // "" | "lock" | "video" | "none"
   const wakeSentinel = useRef(null), wakeVideo = useRef(null);
-  const wantAwake = stayAwake && view === "editor" && tab === "build";
+  const wantAwake = stayAwake && view === "editor" && (tab === "build" || tab === "timers");
   useEffect(() => {
     if (!wantAwake) return;
     let cancelled = false;
@@ -2750,6 +2743,7 @@ export default function App() {
   const openNewCore = () => { setEditingDraft({ ...blankRecipe(), id: uid() }); setEditingRecipeId(null); setEditingIsRemix(false); setBuilderView("edit"); };
   const openEditCore = (id) => { const r = coreRecipes.find((x) => x.id === id); if (r) { setEditingDraft(cloneRecipe(r)); setEditingRecipeId(id); setEditingIsRemix(false); setBuilderView("edit"); } };
   const openEditRemix = (id) => { const r = remixes.find((x) => x.id === id); if (r) { setEditingDraft(cloneRecipe(r)); setEditingRecipeId(id); setEditingIsRemix(true); setBuilderView("edit"); } };
+  const [savedFlash, setSavedFlash] = useState(false);
   const cancelEdit = () => setBuilderView("list");
   const saveEdit = () => {
     if (!editingDraft) return;
@@ -2762,7 +2756,10 @@ export default function App() {
       setCoreRecipes((rs) => editingRecipeId ? rs.map((x) => x.id === r.id ? stampCore(x, r, "saved") : x) : [stampCore(null, r), ...rs]);
       if (editingRecipeId && oldCore && !curDone) setSlots((ss) => ss.map((s) => (s.coreRecipeId === r.id && sameFormula(s.draft, oldCore)) ? { ...s, draft: cloneRecipe(r) } : s));
     }
-    setBuilderView("list");
+    // on a wide screen the editor stays open (you are usually still tuning); on a phone it returns to the list
+    const wide = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(min-width:900px)").matches;
+    if (wide) { setEditingRecipeId(r.id); setEditingDraft(cloneRecipe(r)); setSavedFlash(true); setTimeout(() => setSavedFlash(false), 2200); }
+    else setBuilderView("list");
   };
   const promoteRemixToCore = (id) => { const r = remixes.find((x) => x.id === id); if (!r) return; setCoreRecipes((rs) => [stampCore(null, { ...r, id: uid() }), ...rs]); setRemixes((rs) => rs.filter((x) => x.id !== id)); };
   const deleteCoreRecipe = (id) => setCoreRecipes((rs) => rs.filter((x) => x.id !== id));
@@ -2821,32 +2818,13 @@ export default function App() {
         @font-face{font-family:'BL Punct';font-weight:700;src:url(data:font/woff2;base64,d09GMgABAAAAAAMgAA8AAAAABigAAALGAAQBBgAAAAAAAAAAAAAAAAAAAAAAAAAAGyAcKgZgP1NUQVRaAEwRCAqBOIE1ATYCJAMUCwwABCAFhFIHIAwHGxMFIJ4DbvN0RPSISPXlZ083iWaLcGxF8fDffrT7ZmbFJC2aNuGSLXnCI801EvEQxTrZ9XRt/6/92tu7Q8T3TAUx3T/3F41ESIRGpHm8jDSrlCxOMbx7AEow8MBh6/9Cf84+z820nkcBrY8BwJycyFoaBZhggtH0bgAOoNMTOD0gOt3pUh1HVFb9fleBRsO6oWWR1ACUKlABBBpNkOFAplXvnqVb0Ao8BiUtSAU1pDNpI4C17pTYBIa0DBn+hZWTjcKpmS7yp/eU/DssQED8TwWMa4WEehnduJiJs49hD1Ap+3eFojKxg85uoHYctTp1QxDdqhGCaE8FZEmKIYAAieZ2uCd4ZgGN6iXJTBoOFxWEP1298OLBAASAEBVtoAY0omAmMB9oRXPB8tRc2psHjx7H4SdNZx859HDdcMXA+NGLF7ng5UuuP3/u0LNn648f7Nn7jWfuOnTvAE/yjs9/lYicRdBztt/DuV83tyb8AqlPqZb51ZCwIaBArWSR4gON7u5uVaM8bVe3GmACQp0g9tYCMON/e+LUCJSozdtPvm6ucf0p5eZf8GkfMwB8OjdE/7/+b2nMj0KtBIK/C8saAHFiBGKvUpMGhf1QetPsj7J1EEOosU6x1XgCAGSBFtdkURpwhxCh1xmSeo+RTbpFMe4DNebUytcark8Q9frbQoPmOIF2pR4T3VRcwaDKuPqoQ8rjlqUIxr68VctWUJiBjp4JNmDFIiwkDes3awsLy8kj1iyaR2F+26gVRB5iy5rNUgyWg5bWslWgb942R2MesUlrGUEs27BoCbGFYmkt2KRODssvcQ87BhVAbFhgoqGjY+IUlZUV5SzTRBFPvfq09LFGQxafY69ew8NDSB3LllAE/PmscToadhpGOpOD7WyKWTVv1sYjqgcWDVv8gkjPBKTjaHfVvD7E5nkbF6gGkyx9N6ouynkAAAA=) format('woff2');unicode-range:U+002C,U+002E,U+003A,U+00B0;}
         * { box-sizing:border-box; }
         .bl-root{--chrome:#1F1A15;--chrome2:#2E261E;--chrome3:#3D3329;--chrome-t:#F5F0E6;--chrome-m:#CBBFAE;--paper:#F5F0E6;--paper2:#EBD9C0;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--crust:#8A4B1F;--crust2:#6E3A15;--active:#A8541F;--passive:#E4D2AE;--passive-line:#CDB88C;--sand:#6F6356;--alert:#A3261C;--alert-bg:#F6DDD9;--good:#2D6A4F;--good-bg:#DDEBE3;--seg:#E9E1D1;--line-s:#E6DECF;--line-b:#C9BCA6;--tag-bg:#F4E2C2;--tag-t:#6B4200;--btn:#1F1A15;--btn-t:#F5F0E6;--btn-line:#1F1A15;--btn-h:#FFFBF4;--btn-ht:#1F1A15;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--tint-c:#EEF4F6;--line-c:#CFE0E6;--teal:#1F6F86;--blue:#2F6090;--paper-0:rgba(245,240,230,0);font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);background:var(--paper);padding:0 22px 96px;min-height:100vh;overflow-x:clip;}
-        .bl-head{background:var(--chrome);margin:0 -22px;padding:14px 22px 0;border-bottom:none;display:flex;flex-direction:column;gap:0;}
-        .bl-brandstrip{display:flex;align-items:center;gap:11px;padding-bottom:12px;border-bottom:1px solid rgba(245,239,227,.08);margin-bottom:12px;}
         .bl-build-id{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.04em;color:var(--chrome-m,#b09070);opacity:.75;margin-left:0;align-self:center;white-space:nowrap;}
-        .bl-hap-logo-sm{height:20px;width:auto;color:var(--chrome-t);display:block;}
-        .bl-prodname-sm{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-m);letter-spacing:-0.2px;}
-        .bl-runnav{margin-left:auto;display:inline-flex;border:1.5px solid rgba(245,239,227,.18);border-radius:8px;overflow:hidden;flex:none;}
-        .bl-runnav button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 14px;border:none;background:transparent;color:var(--chrome-m);cursor:pointer;}
-        .bl-runnav button + button{border-left:1px solid rgba(245,239,227,.12);}
-        .bl-runnav button:hover{background:rgba(245,239,227,.1);color:var(--chrome-t);}
-        .bl-prodname-sm::before{content:'';display:inline-block;width:1px;height:14px;background:rgba(245,239,227,.2);margin-right:11px;vertical-align:-2px;}
-        .bl-dayhd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-bottom:12px;}
-        .bl-title{font-family:'Fraunces',serif;font-weight:600;font-size:26px;line-height:1;letter-spacing:-0.5px;color:var(--ink);display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
-        .bl-hap-logo{height:26px;width:auto;color:var(--ink);display:block;}
-        .bl-prodname{font-family:'Fraunces',serif;font-weight:600;font-size:21px;color:var(--crust2);position:relative;padding-left:13px;}
-        .bl-prodname::before{content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);width:1.5px;height:20px;background:var(--line);}
-        .bl-title small{flex-basis:100%;display:block;font-family:'Hanken Grotesk',sans-serif;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--sand);margin-top:2px;font-weight:600;}
         .bl-back{display:inline-flex;align-items:center;justify-content:center;color:var(--chrome-m);background:transparent;border:1.5px solid rgba(245,239,227,.18);border-radius:8px;width:40px;height:40px;padding:0;cursor:pointer;flex:none;}
         .bl-back:hover{background:rgba(245,239,227,.1);color:var(--chrome-t);}
-        .bl-dayid{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:0;}
         .bl-dayname{font-family:'Fraunces',serif;font-weight:600;font-size:22px;color:var(--chrome-t);background:transparent;border:none;border-bottom:1.5px solid transparent;padding:2px 2px;min-width:140px;flex:1;}
         .bl-dayname::placeholder{color:var(--chrome-m);}
         .bl-dayname:hover{border-bottom-color:rgba(245,239,227,.25);}
         .bl-dayname:focus{outline:none;border-bottom-color:var(--crust);}
-        .bl-daydate{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);background:rgba(245,239,227,.08);border:1.5px solid rgba(245,239,227,.15);border-radius:7px;padding:6px 9px;}
-        .bl-unittoggle-hd{margin-left:auto;align-self:center;flex:none;height:36px;border:1.5px solid rgba(245,239,227,.18);border-radius:7px;overflow:hidden;}
-        .bl-unittoggle-hd button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding:0 11px;border:none;cursor:pointer;height:100%;}
         .bl-unittoggle-hd button.on{background:var(--crust);color:var(--chrome-t);}
         .bl-unittoggle-hd button.off{background:transparent;color:var(--chrome-m);}
         .bl-panel{background:var(--cream);border:1.5px solid var(--line);border-radius:12px;padding:18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(26,15,7,.04);}
@@ -2867,24 +2845,15 @@ export default function App() {
         .bl-btn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer;border-radius:7px;padding:9px 12px;border:1.5px solid var(--ink);background:var(--ink);color:var(--paper);transition:.15s;}
         .bl-btn:hover{background:var(--crust2);border-color:var(--crust2);} .bl-btn.block{width:100%;}
         /* planner */
-        .bl-types{display:grid;grid-template-columns:1fr 1fr;gap:16px;}
         @media (max-width:760px){.bl-types{grid-template-columns:1fr;}}
         .bl-type{border:1.5px solid var(--line);border-radius:12px;padding:14px;background:var(--cream);min-width:0;overflow:hidden;box-shadow:0 2px 10px rgba(26,15,7,.05);}
-        .bl-card-hd{display:flex;justify-content:space-between;align-items:center;background:var(--chrome2);margin:-14px -14px 12px;padding:11px 14px;border-radius:0;}
-        .bl-card-hd .cardno{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.5px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
-        .bl-rmcard{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:#fca5a5;background:none;border:none;cursor:pointer;padding:3px 4px;border-radius:5px;}
-        .bl-rmcard:hover{background:rgba(255,100,100,.15);}
         .bl-orders{display:flex;gap:10px;margin-bottom:12px;}
         .bl-orders>div{flex:1;display:flex;flex-direction:column;gap:4px;}
         .bl-orders label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
         .bl-orders select{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
         .bl-addrec{display:block;width:100%;margin-top:14px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:var(--white);border:1.5px dashed var(--crust);border-radius:9px;cursor:pointer;}
         .bl-addrec:hover{background:var(--paper2);}
-        .bl-calnote{flex-basis:100%;width:100%;margin-top:4px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;line-height:1.4;padding:8px 10px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);resize:vertical;box-sizing:border-box;}
-        .bl-calnote::placeholder{color:var(--ink2);opacity:.7;}
         .bl-ordbadge{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);background:var(--paper2);padding:2px 6px;border-radius:5px;font-weight:600;}
-        .bl-bakesum{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 12px;}
-        .bl-bakesum>div{flex:1;min-width:88px;border:1.5px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--tint);display:flex;flex-direction:column;gap:2px;}
         .bl-bakesum .v{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:18px;color:var(--crust2);}
         .bl-bakesum .l{font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);}
         .bl-preheat{font-size:14px;color:var(--ink2);background:var(--tint);border:1px solid #f0d6b0;border-radius:8px;padding:9px 12px;margin-bottom:12px;}
@@ -2913,25 +2882,11 @@ export default function App() {
         .bl-pool-row .pr-rem{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);min-width:118px;text-align:right;}
         .bl-pool-row .pr-rem.done{color:#3a7d44;} .bl-pool-row .pr-rem.over{color:var(--alert);}
         .bl-pool-row.over .pr-nm{color:var(--alert);}
-        .bl-mixday{display:flex;align-items:flex-end;gap:18px;flex-wrap:wrap;}
-        .bl-mixday-field{display:flex;flex-direction:column;gap:6px;}
-        .bl-mixday-field label{font-size:14px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);font-weight:700;}
-        .bl-mixday-field input{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:10px 12px;border:1.5px solid var(--line);border-radius:9px;background:var(--cream);color:var(--ink);}
-        .bl-mixday-note{font-size:14px;color:var(--ink2);margin:0;max-width:340px;line-height:1.5;}
-        .bl-mixday-note strong{color:var(--ink);font-weight:600;}
         @media(max-width:600px){.bl-mixday{gap:12px;}.bl-mixday-note{max-width:none;}}
-        .bl-session{border:1.5px solid var(--line);border-radius:11px;background:var(--tint);padding:14px;margin-bottom:14px;}
-        .bl-session-hd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding-bottom:12px;border-bottom:1.5px solid var(--line);}
         .bl-session-hd .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:18px;color:var(--ink);}
         .bl-session-hd .ss-start{display:flex;align-items:center;gap:6px;}
         .bl-session-hd .ss-start label{font-size:14px;color:var(--ink2);}
-        .bl-session-hd .bl-rmcard{margin-left:auto;}
-        .bl-alloc{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px;}
-        .bl-alloc .al-cell{display:flex;flex-direction:column;gap:4px;width:108px;}
-        .bl-alloc .al-cell label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-alloc .al-cell input{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 9px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);}
         .bl-sessempty{font-size:14px;color:var(--ink2);opacity:.7;padding:4px 0 6px;}
-        .bl-sesslist{display:flex;flex-direction:column;gap:8px;margin-bottom:12px;}
         .bl-rec-sessions{margin-top:10px;padding-top:10px;border-top:1px dashed var(--line);}
         .bl-sess-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 0;border-bottom:1px solid #f3ece0;}
         .bl-sess-row:last-of-type{border-bottom:none;}
@@ -2951,16 +2906,7 @@ export default function App() {
         .bl-datesect-hd .ss-start label{font-size:14px;color:var(--ink2);}
         .bl-datesect .bl-preheat{margin:10px 14px 6px;border-radius:7px;}
         .bl-datesect .bl-loads{padding:0 10px 10px;display:flex;flex-direction:column;gap:8px;}
-        .bl-sessrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
-        .bl-sessrow .ss-no{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);min-width:84px;}
-        .bl-session-hd .ss-date{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;background:var(--paper2);border-radius:7px;padding:7px 11px;}
         .dc-bake{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .pf-card{max-width:640px;}
-        .pf-row{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line);cursor:pointer;min-height:44px;}
-        .pf-row input{width:22px;height:22px;margin-top:2px;flex:none;}
-        .pf-row.dis{opacity:.5;cursor:default;}
-        .pf-txt b{display:block;font-size:15px;}
-        .pf-txt small{display:block;font-size:14px;color:var(--ink2);margin-top:2px;line-height:1.4;}
         .bl-slide{position:relative;display:flex;background:var(--seg);border-radius:12px;padding:4px;margin:0 0 18px;max-width:560px;}
         .bl-slide-thumb{position:absolute;top:4px;bottom:4px;background:var(--chrome);border-radius:10px;transition:left .22s cubic-bezier(.3,.7,.2,1);}
         .bl-slide button{position:relative;flex:1;height:44px;border:none;background:transparent;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:16px;font-weight:600;color:var(--ink2);cursor:pointer;border-radius:10px;transition:color .18s;}
@@ -3018,23 +2964,15 @@ export default function App() {
         .bl-loadsel-core{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--paper2);color:var(--crust2);width:100%;}
         .bl-remix-btn{width:100%;margin-top:12px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust);background:var(--white);border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
         .bl-remix-btn:hover{background:var(--paper2);}
-        .bl-builder-list{display:flex;flex-direction:column;gap:4px;}
-        .bl-builder-sh{margin:12px 0 8px;}
-        .bl-recipe-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-bottom:6px;}
         .bl-recipe-card{position:relative;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);padding:0;cursor:pointer;transition:border-color .15s,box-shadow .15s;overflow:hidden;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-recipe-card:hover{border-color:var(--crust);box-shadow:0 4px 16px rgba(26,15,7,.1);}
         .bl-recipe-card.remix{border-color:#c5b4e3;}
-        .brc-band{background:var(--chrome2);padding:12px 14px;}
         .brc-band .brc-name{font-family:'Fraunces',serif;font-weight:600;font-size:17px;color:var(--chrome-t);padding-right:26px;}
         .bl-recipe-card.remix .brc-band{background:#2a1840;}
         .brc-body{padding:10px 14px 12px;display:flex;flex-direction:column;gap:3px;}
         .brc-body .brc-meta{font-size:14px;color:var(--ink2);line-height:1.4;}
-        .brc-body .brc-acts{display:flex;gap:6px;margin-top:6px;}
         .bl-recipe-card .brc-del{position:absolute;top:9px;right:9px;width:24px;height:24px;border:none;background:transparent;color:var(--chrome-m);font-size:15px;cursor:pointer;border-radius:4px;}
         .bl-recipe-card .brc-del:hover{background:rgba(255,100,100,.2);color:#fca5a5;}
-        .bl-recipe-card .brc-promote{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:7px;padding:5px 10px;cursor:pointer;}
-        .bl-re-hd{display:flex;align-items:center;gap:12px;margin-bottom:18px;padding-bottom:14px;border-bottom:1.5px solid var(--line);}
-        .bl-re-title{font-family:'Fraunces',serif;font-weight:600;font-size:20px;color:var(--ink);}
         .bl-helpbtn{width:100%;margin-top:10px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:var(--white);border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
         .help-overlay{--cream:var(--tint);--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);position:fixed;inset:0;z-index:300;background:rgba(26,15,7,.5);display:flex;align-items:flex-end;justify-content:center;}
         .help-sheet{width:100%;max-width:680px;height:min(90vh,780px);background:var(--cream);border-radius:16px 16px 0 0;display:flex;flex-direction:column;box-shadow:0 -8px 40px rgba(0,0,0,.3);overflow:hidden;}
@@ -3075,14 +3013,22 @@ export default function App() {
         .eq-warn{color:var(--alert);font-size:14px;font-weight:600;}
         .eq-bakenote{flex-basis:100%;}
         .eq-link{border:none;background:none;padding:0;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;color:var(--crust2);text-decoration:underline;cursor:pointer;}
-        .eq-ro{flex:1 1 260px;} .eq-roval{font-size:14px;color:var(--ink);line-height:1.4;padding-top:2px;} .eq-roval span{color:var(--ink2);font-size:14px;}
-        .eq-h{font-family:'Fraunces',serif;font-size:22px;margin:4px 0 6px;color:var(--ink);} .eq-sub{font-family:'Fraunces',serif;font-size:16px;margin:18px 0 8px;color:var(--crust2);}
+        .eq-ro{flex:1 1 260px;} .eq-roval{font-size:14px;color:var(--ink);line-height:1.4;padding-top:2px;} .eq-roval span{color:var(--ink2);font-size:14px;} .eq-sub{font-family:'Fraunces',serif;font-size:16px;margin:18px 0 8px;color:var(--crust2);}
         .eq-intro{font-size:14px;color:var(--ink2);line-height:1.45;margin:0 0 6px;max-width:640px;}
         .eq-card{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;border:1.5px solid var(--line);border-radius:12px;background:var(--tint);padding:12px 14px;margin-bottom:10px;}
         .eq-card .bl-field{margin:0;width:150px;} .eq-card .eq-name{width:240px;max-width:100%;}
         .eq-card .bl-field input{width:100%;box-sizing:border-box;}
         .eq-del{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 12px;border:1.5px solid var(--line);background:var(--white);color:var(--ink2);border-radius:8px;cursor:pointer;}
         .eq-del.armed{background:var(--alert);border-color:var(--alert);color:var(--on-ink);}
+        .eq-head{margin-bottom:6px;} .eq-cols{display:grid;grid-template-columns:1fr;gap:4px 28px;align-items:start;}
+        @media (min-width:900px){.eq-cols{grid-template-columns:1fr 1fr;}}
+        .eq-sub{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:14px 0 10px;}
+        .eq-card{display:flex;flex-direction:column;align-items:stretch;gap:14px;border:1px solid var(--line);border-radius:18px;background:var(--cream);padding:18px;margin-bottom:14px;}
+        .eq-card .bl-field,.eq-card .eq-name{width:100%;margin:0;} .eq-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;} .eq-trio .bl-field label{min-height:2.6em;}
+        @media (max-width:560px){.eq-trio{grid-template-columns:1fr;} .eq-trio .bl-field label{min-height:0;}}
+        .eq-col .bl-add{width:100%;} .eq-del{padding:0;}
+        .eq-note{margin:-4px 0 0;font-size:14px;color:var(--ink2);line-height:1.45;}
+        .eq-del{margin:0;align-self:flex-start;border:none;background:none;min-height:44px;padding:0;font-size:16px;font-weight:600;color:var(--ink);} .eq-del:hover{color:var(--alert);text-decoration:underline;} .eq-del.armed{padding:0 16px;border-radius:12px;}
         .bl-lev-sugar{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;align-items:flex-end;}
         .bl-lev-sugar .bl-field2{flex:1 1 200px;min-width:0;}
         .bl-lev-sugar .bl-sub-note{display:block;margin-left:0;}
@@ -3115,19 +3061,6 @@ export default function App() {
         .bl-re-row .bl-field2{width:120px;flex:1;}
         .bl-re-name-input{width:100%;font-family:'Fraunces',serif;font-weight:600;font-size:18px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);}
         .bl-promote-btn{padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:#5a3fa0;background:#ede8f8;border:none;border-radius:9px;cursor:pointer;}
-        .bl-ing-manager{display:flex;flex-direction:column;gap:6px;}
-        .bl-ing-list{display:flex;flex-direction:column;gap:4px;}
-        .bl-ing-row{display:flex;align-items:center;gap:8px;padding:6px 10px;background:var(--tint);border:1px solid var(--line);border-radius:7px;}
-        .bl-ing-row .ir-kind{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;border:none;border-radius:6px;padding:4px 9px;cursor:pointer;}
-        .bl-ing-row .ir-kind.flr{background:var(--paper2);color:var(--crust2);}
-        .bl-ing-row .ir-kind.inc{background:#e7eef0;color:#3a6b80;}
-        .bl-ing-kindtoggle{display:inline-flex;border:1.5px solid var(--line);border-radius:8px;overflow:hidden;flex:none;}
-        .bl-ing-kindtoggle button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 12px;border:none;background:var(--cream);color:var(--ink2);cursor:pointer;}
-        .bl-ing-kindtoggle button.on{background:var(--chrome2);color:var(--chrome-t);}
-        .bl-ing-row .ir-name{flex:1;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink);}
-        .bl-ing-row .ir-price{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .bl-ing-add{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap;align-items:center;}
-        .bl-ing-input{flex:1;min-width:140px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:8px 10px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);}
         .bl-ingwrap{position:relative;display:flex;align-items:center;flex:1;min-width:0;}
         .bl-ingwrap .ing-name{flex:1;min-width:0;width:100%;padding-right:30px;}
         .bl-ingdrop-btn{position:absolute;right:4px;width:24px;height:100%;border:none;background:transparent;color:var(--ink2);cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;}
@@ -3139,20 +3072,10 @@ export default function App() {
         .bl-ingdrop-empty{padding:9px 12px;font-size:14px;color:var(--ink2);font-style:italic;}
         .bl-rec-top{display:grid;grid-template-columns:1fr 64px 78px;gap:8px;align-items:end;margin-bottom:8px;}
         .bl-rec-top.two{grid-template-columns:1fr 120px;}
-        .bl-qty{display:flex;align-items:center;gap:8px;margin-bottom:6px;}
-        .bl-qty .nm{flex:1;min-width:0;font-size:14px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-        .bl-qty input{width:74px;flex:none;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:6px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);text-align:right;}
         .bl-rec-top label{display:block;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);margin-bottom:3px;}
         .bl-rec-top select{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 7px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);cursor:pointer;}
         .bl-rec-top input.n{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:7px 6px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);}
-        .bl-rec-name{display:flex;gap:7px;align-items:center;margin-bottom:3px;flex-wrap:wrap;}
-        .bl-loadsel{flex:none;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:7px 8px;border:1.5px solid var(--line);border-radius:6px;background:var(--paper2);color:var(--crust2);max-width:130px;}
-        .bl-namelabel{display:block;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;margin-bottom:5px;}
-        .bl-rec-name .nm{flex:1 1 100%;min-width:0;font-family:'Fraunces',serif;font-weight:600;font-size:16px;padding:6px 9px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);}
-        .bl-save{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;padding:8px 13px;border-radius:6px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);cursor:pointer;flex:none;}
-        .bl-save:hover{background:var(--crust);border-color:var(--crust);}
         .bl-save.saved{background:transparent;color:var(--ink2);border-color:var(--line);cursor:default;}
-        .bl-recmod{font-size:14px;color:var(--crust);font-style:italic;margin-bottom:6px;height:14px;}
         .bl-subhead{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin:13px 0 7px;}
         .ing-row{display:flex;flex-wrap:wrap;gap:7px;align-items:center;margin-bottom:6px;}
         .ing-row .bl-ingwrap,.liq-row .bl-ingwrap{flex:1 1 130px;min-width:130px;}
@@ -3177,8 +3100,6 @@ export default function App() {
         .bl-typesum b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);} .bl-warn{color:var(--alert);font-weight:600;}
         .bl-cap{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-top:16px;border-top:1.5px solid var(--line);padding-top:14px;}
         .bl-cap .bl-field{margin:0;width:190px;} .bl-cap .note{font-size:14px;color:var(--ink2);flex:1;min-width:160px;line-height:1.5;}
-        .bl-mixwrap{overflow-x:auto;margin-top:16px;border:1.5px solid var(--line);border-radius:9px;}
-        .bl-mixhead{font-family:'Fraunces',serif;font-weight:600;font-size:14px;padding:9px 12px;background:var(--paper2);border-bottom:1.5px solid var(--line);color:var(--crust2);}
         table.bl-mix{border-collapse:collapse;width:100%;font-size:14px;}
         table.bl-mix th,table.bl-mix td{padding:7px 10px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line);}
         table.bl-mix th{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;letter-spacing:.5px;text-transform:uppercase;color:var(--ink2);background:var(--paper2);font-weight:600;}
@@ -3205,8 +3126,6 @@ export default function App() {
         .bl-tip{position:fixed;z-index:60;pointer-events:none;background:var(--ink);color:var(--paper);border-radius:8px;padding:8px 11px;box-shadow:0 6px 22px rgba(0,0,0,.3);transform:translate(12px,-118%);min-width:118px;}
         .bl-tip .b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1.5px;text-transform:uppercase;color:var(--passive);} .bl-tip .n{font-family:'Fraunces',serif;font-weight:600;font-size:15px;margin:1px 0 3px;line-height:1.1;} .bl-tip .d{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:#e7d3b1;} .bl-tip .x{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:#ffb3a7;margin-top:4px;}
         .bl-sched{margin-top:22px;} .bl-sched h3{font-family:'Fraunces',serif;font-size:16px;margin:0 0 4px;font-weight:600;} .bl-sched .sub{font-size:14px;color:var(--ink2);margin-bottom:12px;}
-        .bl-list{display:flex;flex-direction:column;gap:2px;}
-        .bl-item{display:grid;grid-template-columns:62px 1fr auto;gap:12px;align-items:center;padding:8px 12px;border-radius:7px;background:var(--paper);border:1px solid var(--line);}
         .bl-item.hit{border-color:var(--alert);background:var(--alert-bg);} .bl-item .tm{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;} .bl-item .lb{font-size:14px;} .bl-item .lb b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;color:var(--crust2);font-size:14px;} .bl-item .dn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);} .bl-item .flag{font-size:14px;font-weight:700;color:var(--alert);}
         .bl-note{font-size:14px;color:var(--ink2);margin-top:10px;line-height:1.5;}
         .bl-tabs{position:sticky;top:0;z-index:90;background:var(--chrome);display:flex;gap:8px;margin:0 -22px 22px;padding:11px 18px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scroll-snap-type:x proximity;scrollbar-width:none;box-shadow:0 6px 18px -10px rgba(0,0,0,.5);transition:transform .25s ease;}
@@ -3217,7 +3136,6 @@ export default function App() {
         .bl-tab .num{display:none;}
         .bl-tab .tlabel{display:none;}
         .bl-tab .tshort{display:inline;}
-        .bl-mininav{display:none;}
         .bl-home{max-width:1100px;margin:0 auto;padding-top:28px;}
         .bl-home-hd{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;padding-bottom:18px;border-bottom:1.5px solid var(--line);}
         .bl-home-actions{display:flex;justify-content:flex-end;margin-bottom:18px;}
@@ -3226,14 +3144,8 @@ export default function App() {
         .bl-daygrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;}
         .bl-daycard{position:relative;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);padding:0;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .15s;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-daycard:hover{border-color:var(--crust);box-shadow:0 6px 22px rgba(26,15,7,.12);transform:translateY(-2px);}
-        .dc-band{background:var(--chrome2);padding:12px 14px 11px;}
-        .dc-band .dc-top{display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;}
         .dc-band .dc-date{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;}
-        .dc-band .dc-acts{display:flex;gap:2px;}
-        .dc-band .dc-acts button{width:26px;height:26px;border:none;background:transparent;border-radius:5px;color:var(--chrome-m);font-size:14px;cursor:pointer;line-height:1;}
-        .dc-band .dc-acts button:hover{background:rgba(245,239,227,.12);color:var(--chrome-t);}
         .dc-band .dc-name{font-family:'Fraunces',serif;font-weight:600;font-size:18px;color:var(--chrome-t);line-height:1.15;}
-        .dc-body{padding:10px 14px 13px;display:flex;flex-direction:column;gap:4px;}
         .dc-body .dc-sum{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;}
         .dc-body .dc-recipes{font-size:14px;color:var(--ink2);line-height:1.35;}
         .dc-status{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;letter-spacing:.02em;padding:3px 8px;border-radius:20px;border:1.5px solid var(--crust);color:var(--crust2);background:var(--white);cursor:pointer;white-space:nowrap;}
@@ -3249,21 +3161,6 @@ export default function App() {
         .bl-profiles{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 9px;}
         .bl-prof-lbl{font-size:14px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
         .bl-prof{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:2px 7px;}
-        .bl-basedough{background:var(--tint);border:1.5px solid #e9c47e;border-radius:12px;padding:12px 14px;margin:0 0 16px;}
-        .bl-bd-hd{display:flex;align-items:baseline;gap:9px;margin-bottom:9px;}
-        .bl-bd-title{font-family:'Fraunces';font-size:15px;font-weight:600;color:var(--crust2);}
-        .bl-bd-sub{font-size:14px;color:var(--ink2);text-transform:uppercase;letter-spacing:.04em;}
-        .bl-bd-group{padding:9px 0;border-top:1px solid #e9c47e;}
-        .bl-bd-group:first-of-type{border-top:none;padding-top:0;}
-        .bl-bd-total{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:700;color:var(--ink);margin-bottom:6px;}
-        .bl-bd-weigh{display:flex;flex-wrap:wrap;gap:5px 10px;margin-bottom:8px;}
-        .bl-bd-ing{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .bl-bd-ing b{color:var(--ink);font-weight:600;}
-        .bl-bd-split{display:flex;flex-direction:column;gap:4px;}
-        .bl-bd-member{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;}
-        .bl-bd-mname{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--ink);}
-        .bl-bd-inc{font-size:14px;color:var(--crust2);}
-        .bl-bd-inc.plain{color:var(--ink2);font-style:italic;}
         .bl-sub-note{font-size:14px;font-weight:400;color:var(--ink2);text-transform:none;letter-spacing:0;margin-left:6px;}
         .liq-row{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;}
         .liq-row .ing-name{flex:1 1 120px;min-width:100px;}
@@ -3368,7 +3265,6 @@ export default function App() {
         .cs-confirm{font-size:14px;color:var(--ink);} .cs-deducted{font-size:14px;color:var(--ink2);} .cs-empty{font-size:14px;color:var(--ink2);padding:6px 0 12px;}
         .bl-hyd-readout b{font-size:15px;color:var(--teal);}
         .bl-hyd-note{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);margin-left:6px;}
-        .brc-ai{margin-top:8px;padding-top:8px;border-top:1px dashed var(--line);}
         .brc-ai-row{display:flex;align-items:center;gap:8px;}
         .brc-ai-row label{font-size:14px;color:var(--ink2);display:flex;align-items:center;gap:4px;}
         .brc-ai-row label input{width:46px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 5px;border:1px solid var(--line);border-radius:5px;text-align:right;background:var(--white);}
@@ -3402,24 +3298,14 @@ export default function App() {
         .bl-dbuf-pct input{width:56px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;text-align:right;background:var(--white);color:var(--ink);}
         .bl-dbuf-pct em{font-size:14px;color:var(--ink2);font-style:normal;}
         .bl-dbuf-warn{flex-basis:100%;font-size:14px;color:var(--alert);line-height:1.35;}
-        .bl-levcombine{display:flex;align-items:center;gap:6px;font-size:14px;color:var(--ink);cursor:pointer;padding:6px 0;}
-        .bl-levcombine input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .dc-body .dc-bake{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--sand);}
-        .dc-body .dc-open{margin-top:4px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust);}
-        .bl-dayhd{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;}
         .bl-back{display:inline-flex;align-items:center;justify-content:center;order:0;color:var(--crust2);background:var(--white);border:1.5px solid var(--line);border-radius:8px;width:40px;height:40px;padding:0;cursor:pointer;flex:none;}
         .bl-back:hover{background:var(--paper2);color:var(--crust);}
-        .bl-dayid{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex:1;min-width:0;}
         .bl-dayname{order:1;font-family:'Fraunces',serif;font-weight:600;font-size:24px;color:var(--chrome-t);background:transparent;border:none;border-bottom:1.5px solid transparent;padding:2px 2px;min-width:120px;flex:1;}
         .bl-dayname:hover{border-bottom-color:rgba(245,239,227,.25);} .bl-dayname:focus{outline:none;border-bottom-color:var(--crust);}
         .bl-dayname::placeholder{color:var(--chrome-m);}
-        .bl-daydate{order:2;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);background:var(--white);border:1.5px solid var(--line);border-radius:8px;padding:0 10px;height:40px;flex:none;}
-        .bl-unittoggle-hd{order:3;}
         .bl-mininav.show{transform:translateY(0);}
-        .bl-mininav button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;letter-spacing:.2px;color:var(--chrome-m);background:transparent;border:none;border-radius:7px;padding:7px 15px;cursor:pointer;}
-        .bl-mininav button:hover{color:var(--chrome-t);}
         .bl-mininav button.on{background:var(--crust);color:var(--chrome-t);}
-        .bl-builds{display:grid;grid-template-columns:repeat(auto-fill,minmax(248px,1fr));gap:14px;}
         .bl-build{border:1.5px solid var(--line);border-radius:12px;background:var(--cream);overflow:hidden;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-build .bh{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:11px 14px;background:var(--chrome2);border-bottom:none;}
         .bl-build .bh .bn{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-t);}
@@ -3446,15 +3332,7 @@ export default function App() {
         .bl-build.done .bh{background:var(--line);}
         .bl-donebtn{display:block;width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;padding:13px;border:none;background:var(--crust);color:var(--paper);cursor:pointer;}
         .bl-donebtn:hover{background:var(--crust2);}
-        .bl-mixwater-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px;}
-        .bl-mixwater-btn{display:inline-flex;align-items:center;gap:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:10px;padding:11px 16px;cursor:pointer;}
-        .bl-mixwater-btn:hover{background:var(--chrome);}
-        .bl-mixwater-cur{display:inline-flex;align-items:center;gap:8px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);background:var(--tint-c);border:1px solid var(--line-c);border-radius:8px;padding:7px 8px 7px 12px;}
-        .bl-mixwater-cur b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;color:var(--teal);}
-        .bl-mixwater-cur button{border:none;background:rgba(31,111,134,.12);color:var(--teal);border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:14px;line-height:1;}
         .bl-watertemp{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;color:var(--teal);}
-        .bl-build-ddt{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 13px;font-size:14px;color:#2a5c6e;background:var(--tint-c);border-bottom:1px solid var(--paper2);}
-        .bl-build-ddt b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:14px;color:var(--teal);}
         .bl-modal-overlay{position:fixed;inset:0;z-index:200;background:rgba(26,15,7,.55);display:flex;align-items:center;justify-content:center;padding:18px;backdrop-filter:blur(2px);-webkit-backdrop-filter:blur(2px);}
         .bl-modal{background:var(--cream);border-radius:16px;width:100%;max-width:440px;max-height:90vh;overflow-y:auto;box-shadow:0 24px 70px -14px rgba(0,0,0,.55);}
         .dtc{padding:20px;}
@@ -3485,13 +3363,9 @@ export default function App() {
         .bl-confirm-cancel{border:1.5px solid var(--line);background:var(--white);color:var(--ink2);}
         .bl-confirm-cancel:hover{background:var(--paper2);}
         .bl-confirm .bl-confirm-warn{color:#8a2a1a;margin-top:-10px;}
-        .brc-stamp{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:14px;color:var(--ink2);}
         .brc-revert{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:4px 10px;border-radius:7px;border:1.5px solid var(--line);background:var(--white);color:var(--crust2);cursor:pointer;} .brc-revert:hover{border-color:var(--alert);color:var(--alert);}
         .bl-confirm-del{border:none;background:var(--alert);color:var(--on-ink);}
         .bl-confirm-del:hover{background:#8f231c;}
-        .bl-progress{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:14px;color:var(--ink2);}
-        .bl-progress button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;border:1.5px solid var(--line);background:var(--white);border-radius:6px;padding:5px 10px;cursor:pointer;color:var(--ink2);}
-        .bl-progress button:hover{border-color:var(--crust);color:var(--crust2);}
         @media (max-width:560px){.bl-build.active{grid-column:1 / -1;}}
         .bl-rep-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(108px,1fr));gap:1px;background:var(--line);border:1.5px solid var(--line);border-radius:9px;overflow:hidden;margin-bottom:18px;}
         .bl-rep-stat{background:var(--tint);padding:12px 14px;}
@@ -3513,23 +3387,15 @@ export default function App() {
         .bl-clock small{display:block;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);font-weight:400;letter-spacing:.3px;margin-top:2px;}
         .bl-anchor{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;border:1.5px solid var(--crust2);background:var(--crust2);color:var(--paper);border-radius:7px;padding:9px 14px;cursor:pointer;}
         .bl-anchor:hover{background:var(--crust);}
-        .bl-hero{border:2px solid var(--crust);border-radius:11px;background:linear-gradient(180deg,var(--tint),var(--tint));padding:18px 20px;margin-bottom:16px;}
         .bl-hero.idle{border-color:var(--line);background:var(--tint);}
         .bl-hero.now{background:linear-gradient(180deg,#fbe3d6,var(--tint));}
         .bl-hero .lab{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:2px;text-transform:uppercase;color:var(--crust2);font-weight:600;}
         .bl-hero .big{font-family:'Fraunces',serif;font-weight:700;font-size:25px;color:var(--ink);margin:6px 0 5px;line-height:1.12;}
         .bl-hero .when{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
         .bl-hero .when b{color:var(--crust);}
-        .bl-sech{font-family:'Fraunces',serif;font-weight:600;font-size:14px;margin:0 0 10px;color:var(--ink);}
-        .bl-then{display:flex;flex-direction:column;gap:2px;margin-bottom:18px;}
         .bl-then .row{display:grid;grid-template-columns:74px 1fr auto;gap:10px;align-items:center;padding:8px 12px;border-radius:7px;background:var(--paper);border:1px solid var(--line);}
         .bl-then .row.hit{border-color:var(--alert);background:var(--alert-bg);}
-        .bl-then .cd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;font-size:14px;color:var(--crust2);}
         .bl-then .nm{font-size:14px;} .bl-then .nm b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);}
-        .bl-then .ck{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
-        .bl-statgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:8px;}
-        .bl-bstat{border:1.5px solid var(--line);border-radius:8px;padding:9px 11px;background:var(--tint);}
-        .bl-bstat .bn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;color:var(--crust2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
         .bl-bstat .st{font-size:14px;color:var(--ink);margin-top:3px;}
         .bl-bstat .sub{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:2px;}
         .bl-bstat.attn{border-color:var(--crust);background:#fff3e6;}
@@ -3581,155 +3447,57 @@ export default function App() {
         .lv-row.recal:active{cursor:grabbing;}
         .bl-recalhint{font-size:14px;color:var(--crust2);background:var(--tint);border:1px solid #f0d6b0;border-radius:7px;padding:8px 11px;margin-bottom:12px;line-height:1.4;}
         .bl-cond{display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;padding-bottom:14px;border-bottom:1.5px solid var(--line);}
-        .bl-unitwrap{display:flex;flex-direction:column;gap:5px;}
-        .bl-unittoggle-hd{margin-left:auto;align-self:center;flex:none;height:38px;}
-        .bl-unitwrap label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .bl-unittoggle{display:inline-flex;border:1.5px solid var(--line);border-radius:7px;overflow:hidden;height:38px;}
-        .bl-unittoggle button{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600;padding:0 13px;border:none;background:var(--white);color:var(--ink2);cursor:pointer;}
-        .bl-unittoggle button.on{background:var(--crust2);color:var(--paper);}
-        .bl-inoccal{border:1.5px solid var(--line);border-radius:9px;background:var(--tint);padding:12px 14px;margin-bottom:16px;}
-        .bl-inoccal-hd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--crust2);font-weight:600;margin-bottom:10px;}
-        .bl-inoccal-rows{display:flex;flex-direction:column;gap:8px;}
         .bl-inoccal .ic-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
         .bl-inoccal .ic-lab{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--ink);width:54px;flex:none;}
         .bl-inoccal .ic-mid{font-size:14px;color:var(--ink2);}
-        .bl-inoccal input{width:64px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;padding:7px 8px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--ink);}
         .bl-inoccal .ic-derived{margin-top:10px;font-size:14px;line-height:1.4;color:var(--crust2);font-weight:600;}
         .bl-inoccal .ic-derived.est{color:var(--ink2);font-weight:400;font-style:italic;}
-        .bl-feedmode{display:flex;flex-direction:column;gap:5px;}
-        .bl-feedmode>label{font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .bl-calbtn{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;height:38px;padding:0 14px;border:1.5px solid var(--line);border-radius:7px;background:var(--white);color:var(--crust2);cursor:pointer;}
-        .bl-calbtn.on{background:var(--crust2);color:var(--paper);border-color:var(--crust2);}
-        .bl-feed em{font-style:normal;font-size:14px;color:var(--crust2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;margin-top:2px;}
-        .bl-feed em.autoref{color:var(--ink2);opacity:.75;}
-        .bl-levcard.caution{border-color:#c9961f;}
-        .bl-levcard .lcaution{font-size:14px;color:#8a6a14;background:#fbf2da;padding:8px 13px;line-height:1.4;}
         .bl-levcard.retarded{border-color:var(--blue);}
         .bl-levcard.retarded .lwater{background:linear-gradient(180deg,#e7eff5,var(--tint));}
         .bl-levcard.retarded .lwater .wt{color:var(--blue);}
-        .lretard{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;white-space:nowrap;}
-        .lretard input{width:15px;height:15px;accent-color:var(--blue);cursor:pointer;}
-        .bl-levcard .lrow.retardrow{color:var(--blue);}
-        .bl-levcard .lrow.retardrow b,.bl-levcard .lrow.retardrow em{color:var(--blue);font-style:normal;}
-        .bl-levcard .lretardnote{font-size:14px;color:var(--blue);background:var(--tint-c);padding:8px 13px;line-height:1.4;}
         .bl-cond .bl-field2{width:150px;}
-        .bl-feed{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--ink2);display:flex;flex-direction:column;align-items:flex-end;}
-        .bl-feed b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:22px;font-weight:600;color:var(--crust);}
         .bl-levparams{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:10px;}
-        .bl-levread{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;padding:8px 12px;background:var(--paper);border:1px solid var(--line);border-radius:8px;margin-bottom:8px;}
-        .bl-levread .lr-nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);}
-        .bl-levread .lr-spec{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);font-weight:600;}
-        .bl-levread .lr-exp{font-size:14px;color:var(--ink2);font-style:italic;}
         .bl-levparams .nm{font-family:'Fraunces',serif;font-weight:600;font-size:14px;color:var(--ink);width:90px;flex:none;padding-bottom:6px;}
         .bl-levparams .bl-field2{width:96px;}
-        .bl-levbuilds{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px;margin-top:16px;}
         /* Food safety — matrix: rows = fridges/stations, 3 reading columns */
-        .bl-fsmatrix{overflow-x:auto;-webkit-overflow-scrolling:touch;border:1.5px solid var(--line);border-radius:11px;background:var(--cream);margin-bottom:12px;box-shadow:0 2px 8px rgba(26,15,7,.04);}
-        .fsm-head,.fsm-row{display:grid;grid-template-columns:minmax(132px,1.1fr) repeat(3,minmax(112px,1fr));min-width:520px;}
-        .fsm-head{background:var(--chrome2);}
-        .fsm-head span{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--chrome-m);font-weight:600;padding:10px 11px;}
-        .fsm-head .fsm-rl{color:var(--chrome-t);}
-        .fsm-row{border-top:1px solid var(--line);}
-        .fsm-row .fsm-rl{display:flex;flex-direction:column;gap:2px;justify-content:center;padding:9px 11px;border-right:1px solid var(--line);position:relative;}
-        .fsm-name{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--ink);background:transparent;border:none;border-bottom:1.5px solid transparent;padding:1px 0;width:100%;}
-        .fsm-name:focus{outline:none;border-bottom-color:var(--crust);}
-        .fsm-name::placeholder{color:var(--ink2);}
-        .fsm-sub{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;letter-spacing:.3px;text-transform:uppercase;color:var(--sand);font-weight:600;}
         .fsm-rl .ing-x{position:absolute;top:5px;right:5px;width:24px;height:24px;font-size:14px;}
-        .fsm-cell{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px 8px;border-right:1px solid var(--line);}
-        .fsm-cell:last-child{border-right:none;}
         .fsm-cell.ok{background:#f1f7ec;}
         .fsm-cell.bad{background:#fdf3f1;}
-        .fsm-input{display:flex;align-items:center;gap:3px;}
-        .fsm-input input{width:62px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:15px;font-weight:600;padding:6px 7px;border:1.5px solid var(--line);border-radius:7px;text-align:right;background:var(--white);color:var(--ink);}
-        .fsm-input span{font-size:14px;color:var(--ink2);}
-        .fsm-meta{display:flex;align-items:center;gap:7px;min-height:18px;}
-        .fsm-ts{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--crust2);background:transparent;border:none;cursor:pointer;padding:1px 5px;border-radius:5px;font-weight:600;}
-        .fsm-ts:hover{background:var(--paper2);}
-        .fsm-ts.none{color:var(--ink2);opacity:.45;cursor:default;}
-        .fsm-flag{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;}
         .fsm-flag.ok{color:#3f7a2e;}
         .fsm-flag.bad{color:var(--alert);}
         /* Levain Gantt */
-        .bl-lev-gantt{margin-top:18px;background:var(--chrome2);border-radius:12px;padding:16px 16px 12px;}
-        .lg-title{font-family:'Fraunces',serif;font-weight:600;font-size:16px;color:var(--chrome-t);margin-bottom:14px;display:flex;align-items:center;gap:8px;}
-        .lg-title::before{content:'◆';font-size:14px;color:var(--crust);}
-        .lg-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;}
-        .lg-inner{min-width:520px;position:relative;}
-        .lg-axis{position:relative;height:18px;margin-left:96px;border-bottom:1px solid rgba(245,239,227,.14);}
-        .lg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
-        .lg-tick::after{content:'';position:absolute;top:14px;left:50%;width:1px;height:6px;background:rgba(245,239,227,.14);}
-        .lg-row{display:flex;align-items:center;height:46px;}
-        .lg-rowlabel{width:96px;flex:none;display:flex;flex-direction:column;line-height:1.2;padding-right:8px;}
-        .lg-rowlabel b{font-family:'Fraunces',serif;font-size:14px;color:var(--chrome-t);font-weight:600;}
-        .lg-rowlabel span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
-        .lg-track{position:relative;flex:1;height:100%;}
-        .lg-bar{position:absolute;top:50%;transform:translateY(-50%);height:13px;border-radius:3px;}
         .lg-bar.build{background:linear-gradient(90deg,#8a4a14,var(--crust));}
         .lg-bar.retard{background:repeating-linear-gradient(45deg,var(--blue),var(--blue) 5px,var(--blue) 5px,var(--blue) 10px);}
-        .lg-mark{position:absolute;top:0;height:100%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;justify-content:center;}
-        .lg-mark .lg-dot{width:8px;height:8px;border-radius:50%;border:1.5px solid var(--chrome2);}
         .lg-mark.feed .lg-dot{background:var(--chrome-m);}
         .lg-mark.peak .lg-dot{background:#f0c000;}
         .lg-mark.mix .lg-dot{background:var(--crust);}
-        .lg-mlab{position:absolute;top:-2px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);white-space:nowrap;transform:translateX(-50%);}
         .lg-mark.feed .lg-mlab{left:50%;}
         .lg-mark.peak .lg-mlab{top:auto;bottom:-2px;left:50%;color:#e8c44a;}
         .lg-mark.mix .lg-mlab{left:50%;color:var(--crust);}
-        .lg-legend{display:flex;gap:14px;margin-top:8px;margin-left:96px;}
-        .lg-key{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
         .lg-key.build::before{content:'';width:14px;height:8px;border-radius:2px;background:var(--crust);}
         .lg-key.retard::before{content:'';width:14px;height:8px;border-radius:2px;background:repeating-linear-gradient(45deg,var(--blue),var(--blue) 3px,var(--blue) 3px,var(--blue) 6px);}
-        .lg-key.peakk{color:#e8c44a;}
         /* Bake Gantt */
-        .bl-bake-gantt{margin:10px 14px 4px;background:var(--chrome2);border-radius:10px;padding:14px 14px 10px;}
-        .bg-axis{position:relative;height:16px;margin-left:84px;border-bottom:1px solid rgba(245,239,227,.14);margin-bottom:4px;}
-        .bg-tick{position:absolute;top:0;transform:translateX(-50%);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
-        .bg-tick::after{content:'';position:absolute;top:12px;left:50%;width:1px;height:5px;background:rgba(245,239,227,.14);}
-        .bg-preheat{position:absolute;height:9px;margin-top:2px;background:repeating-linear-gradient(45deg,rgba(176,144,112,.3),rgba(176,144,112,.3) 4px,transparent 4px,transparent 8px);border-radius:2px;margin-left:84px;display:none;}
-        .bg-row{display:flex;align-items:center;height:30px;}
-        .bg-rowlabel{width:84px;flex:none;display:flex;flex-direction:column;line-height:1.15;padding-right:8px;}
-        .bg-rowlabel b{font-family:'Fraunces',serif;font-size:14px;color:var(--chrome-t);font-weight:600;}
-        .bg-rowlabel span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);}
-        .bg-track{position:relative;flex:1;height:100%;}
-        .bg-bar{position:absolute;top:50%;transform:translateY(-50%);height:13px;}
         .bg-bar.steam{background:repeating-linear-gradient(45deg,#5a86a8,#5a86a8 4px,#6f97b5 4px,#6f97b5 8px);border-radius:3px 0 0 3px;}
         .bg-bar.dry{background:linear-gradient(90deg,var(--crust),#8a4a14);border-radius:0 3px 3px 0;}
-        .bg-vent{position:absolute;top:50%;transform:translateY(-50%);width:2px;height:18px;background:var(--chrome-t);}
-        .bg-legend{display:flex;gap:14px;margin-top:8px;margin-left:84px;}
-        .bg-key{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;color:var(--chrome-m);display:flex;align-items:center;gap:5px;}
         .bg-key.steam::before{content:'';width:14px;height:8px;border-radius:2px;background:repeating-linear-gradient(45deg,#5a86a8,#5a86a8 3px,#6f97b5 3px,#6f97b5 6px);}
         .bg-key.dry::before{content:'';width:14px;height:8px;border-radius:2px;background:var(--crust);}
-        .bl-levcard{border:1.5px solid var(--line);border-radius:12px;overflow:hidden;background:var(--cream);min-width:0;box-shadow:0 2px 8px rgba(26,15,7,.04);}
         .bl-levcard.warn{border-color:var(--alert);}
         .bl-levcard .lh{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:11px 14px;background:var(--chrome2);border-bottom:none;}
         .bl-levcard .lh .nm{font-family:'Fraunces',serif;font-weight:600;font-size:15px;color:var(--chrome-t);}
         .bl-levcard .lh .sv{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--chrome-m);font-weight:600;}
-        .bl-levcard .lwater{display:flex;flex-direction:column;align-items:center;padding:14px 8px 12px;background:linear-gradient(180deg,var(--tint-c),var(--tint));border-bottom:1px dashed var(--line);}
-        .bl-levcard .lwater .wt{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:30px;color:var(--teal);line-height:1;}
-        .bl-levcard .lwater .wl{font-size:14px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-top:4px;}
         .bl-levcard.warn .lwater{background:var(--alert-bg);} .bl-levcard.warn .lwater .wt{color:var(--alert);}
-        .bl-levcard .lrows{padding:4px 0;border-bottom:1px dashed var(--line);}
-        .bl-levcard .lrow{display:flex;justify-content:space-between;gap:8px;padding:5px 13px;font-size:14px;color:var(--ink2);}
-        .bl-levcard .lrow b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--crust2);font-weight:600;}
-        .bl-levcard .lrow em{font-style:normal;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;}
         .bl-levcard .lmix{padding:4px 0;}
         .bl-levcard .ing{display:flex;justify-content:space-between;gap:10px;padding:6px 13px;font-size:14px;}
         .bl-levcard .ing span:last-child{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:600;}
         .bl-levcard .ing.tot{background:var(--paper);font-weight:600;border-top:1.5px solid var(--ink);color:var(--crust2);}
-        .bl-levcard .lbuffer{display:flex;align-items:center;flex-wrap:wrap;gap:9px;padding:5px 13px 7px;font-size:14px;color:var(--ink2);font-family:'Hanken Grotesk',system-ui,sans-serif;}
         .bl-levcard .lbuffer-tog{display:flex;align-items:center;gap:7px;cursor:pointer;}
         .bl-levcard .lbuffer-tog input{width:15px;height:15px;accent-color:var(--crust);cursor:pointer;flex:none;}
         .bl-levcard .lbuffer-pct{display:flex;align-items:center;gap:3px;color:var(--crust2);font-weight:600;}
         .bl-levcard .lbuffer-pct input{width:50px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;padding:3px 6px;border:1.5px solid var(--line);border-radius:6px;background:var(--white);color:var(--ink);text-align:right;}
-        .bl-levcard .lwarn{font-size:14px;color:var(--alert);background:var(--alert-bg);padding:8px 13px;line-height:1.4;}
         @media (max-width:600px){
           .bl-root{padding:0 12px 34px;}
-          .bl-head{margin:0 -12px;padding:12px 12px 0;}
-          .bl-tabs{margin:0 -12px 20px;padding:11px 14px;}
-          .bl-brandstrip{flex-wrap:wrap;} .bl-runnav{width:100%;margin-left:0;margin-top:2px;} .bl-runnav button{flex:1 1 auto;min-width:0;min-height:40px;padding:8px 6px;font-size:14px;white-space:nowrap;}
-          .bl-title{font-size:20px;} .bl-title small{font-size:14px;letter-spacing:1.8px;} .bl-hap-logo{height:33px;} .bl-prodname{font-size:21px;}
-          .bl-hap-logo-sm{height:32px;} .bl-prodname-sm{font-size:20px;}
+          .bl-tabs{margin:0 -12px 20px;padding:11px 14px;} .bl-runnav{width:100%;margin-left:0;margin-top:2px;} .bl-runnav button{flex:1 1 auto;min-width:0;min-height:40px;padding:8px 6px;font-size:14px;white-space:nowrap;}
+          .bl-title{font-size:20px;} .bl-title small{font-size:14px;letter-spacing:1.8px;}
           .bl-panel{padding:13px;}
           /* 16px inputs stop iOS zoom-on-tap; taller targets for fingers */
           .bl-root input, .bl-root select{font-size:16px;min-height:40px;}
@@ -3745,14 +3513,11 @@ export default function App() {
           .bl-home-tabs button{flex:1;text-align:center;padding:12px 8px;font-size:15px;}
           .bl-newday{width:100%;padding:13px 18px;font-size:15px;}
           /* food safety: narrower columns so two readings show before scroll */
-          .fsm-head,.fsm-row{grid-template-columns:minmax(104px,1fr) repeat(3,minmax(96px,1fr));min-width:440px;}
           /* lift the smallest labels off the floor for scannability */
           .bl-subhead{font-size:14px;}
           .bl-note{font-size:14px;}
           .lr-spec,.dc-bake,.dc-date{font-size:14px;}
           .ing-pct.main b{font-size:14px;}
-          .fsm-sub{font-size:14px;}
-          .fsm-ts{font-size:14px;}
           .bl-field2 label{font-size:14px;}
           .bl-fixed .cell label{font-size:14px;}
           .bl-lev-exp label,.bl-lev-grid label{font-size:14px;}
@@ -3761,13 +3526,11 @@ export default function App() {
           .ing-x{width:38px;height:40px;font-size:17px;}
           .bl-rep-grid{grid-template-columns:1fr;}
           .bl-hero .big{font-size:21px;} .bl-clock{font-size:23px;}
-          .bl-types{gap:14px;}
         }
 
         /* ---- mix toolbar alt button + label generator ---- */
         .bl-mixwater-btn.alt{background:#2a3c44;}
         .bl-mixwater-btn.alt:hover{background:#1f2d33;}
-        .bl-mixwater-btn:disabled{opacity:.45;cursor:not-allowed;}
         .label-print-overlay{position:fixed;inset:0;z-index:300;background:#241811;overflow:auto;}
         .label-print-ui{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:13px 18px;background:#1a0f07;color:var(--tint);font-family:'Hanken Grotesk',sans-serif;}
         .label-print-ui .lpu-title{font-family:'Fraunces',serif;font-weight:600;font-size:18px;display:flex;flex-direction:column;line-height:1.15;}
@@ -3812,7 +3575,7 @@ export default function App() {
         .ms-crop{position:absolute;background:var(--ink);}
         .ms-form{position:relative;box-sizing:border-box;width:4in;height:6.5in;overflow:hidden;background:var(--white);color:var(--ink);font-family:'Hanken Grotesk',sans-serif;}
         .ms-clip{height:0.5in;}
-        .ms-top{box-sizing:border-box;height:2.95in;padding:0.1in 0.16in 0.06in;border-bottom:1pt solid var(--ink);display:flex;flex-direction:column;gap:0.06in;overflow:hidden;}
+        .ms-top{box-sizing:border-box;height:2.95in;padding:0.1in 0.16in 0.06in;display:flex;flex-direction:column;gap:0.06in;overflow:hidden;}
         .ms-hd{display:flex;align-items:center;gap:0.1in;}
         .ms-n{flex:none;font-family:'BL Punct','B612 Mono',ui-monospace,monospace;font-weight:700;font-size:15.6pt;color:#fff;background:var(--ink);border-radius:3pt;padding:2pt 7pt;}
         .ms-title{flex:1;min-width:0;}
@@ -3838,7 +3601,8 @@ export default function App() {
         .ms-bot{box-sizing:border-box;height:3.05in;padding:0.05in 0.16in 0.06in;display:flex;flex-direction:column;gap:0.035in;overflow:hidden;}
         .ms-fr{display:flex;gap:0.12in;}
         .ms-f{flex:1;min-width:0;display:flex;flex-direction:column;font-size:7.2pt;line-height:1.1;color:var(--ink2);}
-        .ms-f i{display:block;height:0.19in;border-bottom:0.75pt solid var(--ink);}
+        .ms-f i{display:flex;align-items:flex-end;height:0.19in;border-bottom:0.75pt solid var(--ink);}
+        .ms-f i b{font:600 9pt 'Hanken Grotesk',sans-serif;line-height:1.05;color:var(--ink);padding:0 0 1pt 1pt;white-space:nowrap;}
         .ms-prog{border-collapse:collapse;width:100%;table-layout:fixed;}
         .ms-prog th{font-size:7pt;line-height:1.1;font-weight:600;color:var(--ink2);text-align:left;padding:0 0 1pt 2pt;border-bottom:0.75pt solid var(--ink);}
         .ms-prog td{padding:0;height:0.22in;border-bottom:0.5pt solid #999;border-right:0.5pt solid #ccc;}
@@ -3850,7 +3614,7 @@ export default function App() {
         @media print { .ms-form, .ms-form *, .ms-crop { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         @media (max-width:600px){ .label-stage{zoom:.42;} .label-print-ui{gap:9px;padding:11px 12px;} .lpu-spacer{flex-basis:100%;height:0;} }
         @media print {
-          @page { size: 8.5in 11in; margin: 0; }
+          @page { size: ${mixSheetOpen && msPer === 2 ? "11in 8.5in" : "8.5in 11in"}; margin: 0; }
           html, body { background:var(--white) !important; }
           .bl-root { display: none !important; }
           .label-print-overlay { position: static !important; inset:auto !important; background:var(--white) !important; overflow:visible !important; }
@@ -3869,24 +3633,38 @@ export default function App() {
         .opt-chip em{font-style:normal;font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
         .bl-timer-done{background:var(--alert-bg);border:1.5px solid var(--alert);animation:tflash 1.1s steps(1) infinite;}
         @keyframes tflash{50%{background:var(--cream);}}
-        .bl-timer-done .td-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 2px;flex-wrap:wrap;}
         .td-info{display:flex;align-items:center;gap:11px;flex-wrap:wrap;}
-        .td-info .td-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:17px;color:var(--ink);}
-        .td-info .td-ph{font-family:'Fraunces',serif;font-size:18px;color:var(--ink);}
-        .td-info .td-done{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;letter-spacing:1.5px;color:var(--alert);}
         .td-stop{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 20px;background:var(--alert);color:var(--on-ink);flex:none;}
-        .td-acts{display:flex;align-items:center;gap:9px;flex:none;flex-wrap:wrap;}
         .td-next{font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:none;border-radius:8px;padding:11px 18px;background:var(--ink);color:var(--paper);}
         .td-next:hover{background:var(--chrome2);}
         .bl-timer-empty{font-size:14px;color:var(--ink2);}
-        .bl-timer-active{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;}
-        .ta-card{border:none;border-radius:16px;padding:26px 28px;background:var(--chrome);box-shadow:0 4px 16px rgba(26,15,7,.18);}
+        .tm-chips{display:flex;gap:8px;margin:0 0 8px;} .tm-stack{display:grid;grid-template-columns:1fr;gap:12px;margin-bottom:14px;}
+        @media (min-width:700px){.tm-stack[data-n="2"]{grid-template-columns:repeat(2,minmax(0,1fr));} .tm-stack[data-n="3"],.tm-stack[data-n="4"],.tm-stack[data-n="5"],.tm-stack[data-n="6"]{grid-template-columns:repeat(3,minmax(0,1fr));}}
+        .tm-card{container-type:inline-size;background:var(--chrome);color:var(--chrome-t);border-radius:20px;padding:12px 14px 14px;display:flex;flex-direction:column;gap:2px;min-width:0;}
+        .tm-card.done{background:var(--alert);animation:tmflash 1.1s steps(1) infinite;} @keyframes tmflash{50%{filter:brightness(.72);}}
+        .tm-top{display:flex;flex-direction:column;align-items:stretch;gap:6px;}
+        .tm-bn{display:flex;align-items:baseline;gap:10px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} .tm-nm{overflow:hidden;text-overflow:ellipsis;} .tm-b{font:800 18px 'Hanken Grotesk',system-ui,sans-serif;color:var(--chrome-t);} .tm-nm{font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--chrome-m);overflow-wrap:anywhere;}
+        .tm-sel{height:40px;min-width:0;width:100%;border-radius:14px;border:1px solid rgba(245,239,227,.35);background-color:rgba(245,239,227,.1);color:var(--chrome-t);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;padding:0 14px;}
+        .bl-root .tm-sel{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%23F5F0E6' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;} .tm-sel option{color:#1F1A15;background:#FFFBF4;} .tm-sel:disabled{opacity:.85;}
+        .tm-time{font:800 clamp(60px,min(27cqw,16vh),190px)/1 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:-.02em;text-align:center;margin:6px 0 2px;color:var(--chrome-t);} .tm-card.idle .tm-time{opacity:.72;} .tm-card.run .tm-time{color:var(--chrome-t);}
+        .tm-bar{height:8px;background:rgba(245,239,227,.18);border-radius:6px;overflow:hidden;} .tm-fill{height:100%;background:var(--crust);transition:width .25s linear;} .tm-card.done .tm-fill{background:var(--on-ink);}
+        .tm-acts{display:flex;gap:8px;margin-top:6px;} .tm-acts button{flex:1;height:46px;border-radius:14px;font:700 17px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
+        .tm-go{background:var(--chrome-t);color:var(--chrome);border:2px solid var(--chrome-t);} .tm-go:disabled{opacity:.4;cursor:not-allowed;} .tm-stop{background:transparent;color:var(--chrome-t);border:2px solid var(--chrome-t);}
+        .tm-card.done .tm-go{background:var(--on-ink);color:var(--alert);border-color:var(--on-ink);} .tm-card.done .tm-stop{border-color:var(--on-ink);color:var(--on-ink);}
+        .tm-top{position:relative;} .tm-card.open{position:relative;z-index:20;}
+        .bl-root .tm-sel{text-align:left;cursor:pointer;background-repeat:no-repeat !important;background-position:right 14px center !important;background-size:14px 14px !important;padding-right:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;} .tm-menu{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;list-style:none;margin:0;padding:6px;background:var(--cream);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px rgba(0,0,0,.35);max-height:min(60vh,420px);overflow:auto;}
+        .tm-opt{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:0 12px;border:none;border-radius:10px;background:transparent;color:var(--ink);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;text-align:left;} .tm-opt em{font-style:normal;font-weight:500;font-size:14px;color:var(--ink2);} .tm-opt:hover{background:var(--paper2);} .tm-opt:disabled{opacity:.4;cursor:not-allowed;} .tm-opt.on{background:var(--tag-bg);color:var(--tag-t);} .tm-opt.custom{border-top:1px solid var(--line);border-radius:0 0 10px 10px;margin-top:4px;}
+        .tm-cust{display:flex;align-items:center;justify-content:center;gap:10px;margin:6px 0 2px;} .bl-root .tm-step{flex:none;width:clamp(48px,14cqw,72px);height:clamp(48px,14cqw,72px);min-height:0;border-radius:50%;border:2px solid rgba(245,239,227,.5);background:transparent;color:var(--chrome-t);font:700 clamp(26px,8cqw,40px)/1 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;padding:0;} .tm-step:hover:not(:disabled){background:rgba(245,239,227,.14);} .tm-step:disabled{opacity:.3;cursor:not-allowed;} .bl-root .tm-cin{min-height:0;width:min(60%,5.2ch + 24px);min-width:0;height:auto;box-sizing:content-box;text-align:center;background:rgba(245,239,227,.1);color:var(--chrome-t);border:2px solid rgba(245,239,227,.4);border-radius:14px;font:800 clamp(60px,min(27cqw,16vh),190px)/1.05 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0 8px;-moz-appearance:textfield;appearance:textfield;} .tm-cin::-webkit-inner-spin-button,.tm-cin::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;} .tm-cu{display:none;font:700 clamp(18px,6cqw,32px) 'Hanken Grotesk',system-ui,sans-serif;color:var(--chrome-m);}
+        .tm-hint{flex:1;display:flex;align-items:center;justify-content:center;height:46px;font:600 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--chrome-m);}
+        .tm-pop{position:fixed;inset:0;z-index:80;background:rgba(20,14,8,.72);display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom));overflow:auto;}
+        .tm-pop-in{width:min(560px,100%);display:flex;flex-direction:column;gap:12px;}
+        .tm-pop-card{flex:none;background:var(--alert);color:var(--on-ink);border-radius:22px;padding:20px 22px 18px;display:flex;flex-direction:column;gap:6px;box-shadow:0 18px 50px rgba(0,0,0,.5);animation:tmflash 1.1s steps(1) infinite;}
+        .tm-pop-card .tm-b,.tm-pop-card .tm-nm{color:var(--on-ink);} .tm-pop-top{display:flex;align-items:baseline;gap:10px;} .tm-pop-ph{font:700 22px 'Hanken Grotesk',system-ui,sans-serif;}
+        .tm-pop-done{font:800 clamp(64px,20vw,120px)/1 'Hanken Grotesk',system-ui,sans-serif;text-align:center;margin:4px 0 6px;letter-spacing:-.02em;}
+        .tm-pop-card .tm-acts button{height:56px;font-size:18px;} .tm-pop-card .tm-go{background:var(--on-ink);color:var(--alert);border-color:var(--on-ink);} .tm-pop-card .tm-stop{background:transparent;color:var(--on-ink);border:2px solid var(--on-ink);}
+        .tm-pop-open{flex:none;height:52px;border-radius:16px;border:2px solid var(--on-ink);background:#2a1d12;color:#fff;font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
+        .tm-durbtn{display:block;width:100%;height:56px;border-radius:16px;border:2px solid var(--ink);background:transparent;color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;margin:6px 0 14px;} .tm-durbtn:hover{background:var(--paper2);} .tm-durbtn.on{background:var(--ink);color:var(--on-ink);}
         .ta-top{display:flex;align-items:center;gap:12px;margin-bottom:10px;}
-        .ta-top .ta-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:22px;color:var(--chrome-t);}
-        .ta-top .ta-ph{font-family:'Fraunces',serif;font-size:21px;color:var(--chrome-m);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-        .ta-time{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:68px;color:var(--chrome-t);letter-spacing:-3px;line-height:1;}
-        .ta-bar{height:9px;background:rgba(245,239,227,.16);border-radius:5px;margin-top:14px;overflow:hidden;}
-        .ta-fill{height:100%;background:var(--crust);transition:width 1s linear;}
         .ta-cancel{margin-top:16px;width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:700;font-size:14px;cursor:pointer;border:1.5px solid rgba(245,239,227,.3);background:transparent;color:var(--chrome-t);border-radius:10px;padding:13px;}
         .ta-cancel:hover{background:rgba(245,239,227,.1);border-color:var(--chrome-t);}
         .bl-timer-durnote{font-size:14px;color:var(--ink2);margin-bottom:10px;}
@@ -3902,14 +3680,8 @@ export default function App() {
         .dur-x:hover{border-color:var(--alert);color:var(--alert);}
         .bl-addphase{margin:0 0 18px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-weight:600;font-size:14px;cursor:pointer;border:1.5px dashed var(--line);border-radius:8px;background:transparent;color:var(--crust2);padding:11px 16px;}
         .bl-addphase:hover{border-color:var(--crust);background:var(--cream);}
-        .bl-timer-grid{display:flex;flex-direction:column;gap:11px;}
-        .tg-row{display:flex;align-items:center;gap:13px;flex-wrap:wrap;}
         .tg-bn{display:flex;align-items:baseline;gap:7px;min-width:118px;}
-        .tg-bn .tg-b{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px;color:var(--ink);}
-        .tg-bn .tg-nm{font-size:14px;color:var(--ink2);}
-        .tg-cells{display:flex;gap:6px;flex-wrap:wrap;flex:1;}
         .tg-cell{display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;border:1.5px solid var(--line);border-radius:8px;background:var(--cream);color:var(--ink);padding:8px 9px;min-width:62px;font-family:'Hanken Grotesk',system-ui,sans-serif;}
-        .tg-cell .tg-ph{font-size:14px;font-weight:600;}
         .tg-cell .tg-d{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;color:var(--ink2);}
         .tg-cell.running{border-color:var(--crust);background:var(--white);}
         .tg-cell.running .tg-d{color:var(--crust2);font-weight:700;}
@@ -3923,15 +3695,10 @@ export default function App() {
           .bl-tab{ min-height:46px; padding:13px 22px; font-size:15px; }
           .bl-tabs{ gap:10px; padding:13px 22px; }
           .bl-back{ width:46px; height:46px; }
-          .bl-daydate{ min-height:46px; font-size:14px; }
           .bl-unittoggle-hd{ height:46px; } .bl-unittoggle-hd button{ font-size:14px; padding:0 16px; }
-          .bl-unittoggle button{ min-height:44px; font-size:14px; padding:0 16px; }
-          .bl-ing-kindtoggle button{ min-height:44px; font-size:14px; padding:11px 16px; }
           .bl-home-tabs button{ min-height:46px; padding:11px 20px; font-size:15px; }
           .bl-addrec{ min-height:50px; padding:14px; font-size:15px; }
-          .bl-ing-row .ir-kind{ min-height:36px; padding:7px 12px; }
           .ing-x{ width:40px; height:40px; font-size:18px; }
-          .bl-rmcard{ padding:8px 11px; font-size:14px; }
           .opt-chip{ min-height:44px; font-size:14px; }
           .tg-cell{ min-height:56px; min-width:72px; } .td-stop{ min-height:48px; } .td-next{ min-height:48px; } .ta-cancel{ min-height:52px; } .bl-addphase{ min-height:48px; } .dur-x{ min-height:46px; }
           .bl-panel{ padding:22px 24px; }
@@ -3944,20 +3711,11 @@ export default function App() {
         }
 
         /* ---- phase 1: new shell (light header, destinations, slide panels) ---- */
-        .bl-head{background:var(--paper);border-bottom:1px solid var(--line);}
-        .bl-brandstrip{border-bottom:none;margin-bottom:4px;}
-        .bl-hap-logo-sm{color:var(--ink);}
-        .dc-band .dc-acts{align-items:center;gap:6px;}
         .dc-band .dc-acts button.dc-status{width:auto;height:32px;padding:0 12px;font-size:12px;border-radius:16px;}
         .dc-band .dc-acts button:not(.dc-status){width:36px;height:36px;font-size:16px;}
-        .bl-prodname-sm{color:var(--ink2);}
-        .bl-prodname-sm::before{background:var(--line);}
         .bl-back{color:var(--ink);border:1.5px solid var(--ink2);border-radius:12px;width:48px;height:48px;}
         .bl-back:hover{background:var(--paper2);color:var(--ink);}
         .bl-dayname{color:var(--ink);} .bl-dayname::placeholder{color:var(--ink2);} .bl-dayname:hover{border-bottom-color:var(--line);}
-        .bl-daydate{background:var(--cream);color:var(--ink);border:1.5px solid var(--ink2);border-radius:12px;padding:10px 12px;font-size:14px;}
-        .bl-unittoggle-hd{border:1.5px solid var(--ink2);border-radius:12px;height:44px;}
-        .bl-unittoggle-hd button{font-size:14px;padding:0 14px;}
         .bl-unittoggle-hd button.on{background:var(--chrome);color:var(--chrome-t);}
         .bl-unittoggle-hd button.off{color:var(--ink2);}
         .bl-tabs{background:var(--paper);box-shadow:0 1px 0 var(--line);padding:10px 18px;}
@@ -3969,6 +3727,18 @@ export default function App() {
         .bl-home-hd{display:block;border-bottom:none;margin-bottom:8px;padding-bottom:0;}
         .bl-dest-hd{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:14px 0 14px;}
         .bl-dest-hd .eb{margin:0;font-size:14px;font-weight:700;letter-spacing:.08em;color:var(--crust);}
+        @media (min-width:900px){.bl-home-hd:has([data-k=libtabs]){display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;} .bl-home-hd:has([data-k=libtabs]) .bl-dest-hd{margin-bottom:14px;} .bl-home-hd:has([data-k=libtabs]) [data-k=libtabs]{margin-bottom:14px;flex:none;width:max(480px,36vw);max-width:none;}}
+        .st-cards{display:grid;grid-template-columns:1fr;gap:16px;margin-bottom:18px;grid-column:1/-1;align-items:stretch;}
+        @media (min-width:900px){.st-cards{grid-template-columns:1fr 1fr;}}
+        .st-card{display:flex;flex-direction:column;gap:12px;border:1px solid var(--line);border-radius:18px;background:var(--cream);padding:18px;}
+        .st-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 10px;} .st-head h2{margin:0;font:600 24px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);}
+        .st-tag{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;background:var(--tag-bg);color:var(--tag-t);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;}
+        .st-name{flex:1 1 140px;min-width:0;height:44px;border:1px solid var(--line);border-radius:12px;background:var(--white);color:var(--ink);font:700 20px 'Hanken Grotesk',system-ui,sans-serif;padding:0 12px;} .st-kind{height:44px;border-radius:12px;border:1px solid var(--line);background:var(--white);color:var(--ink);font:600 14px 'Hanken Grotesk',system-ui,sans-serif;padding:0 10px;}
+        .st-fed{align-self:flex-start;display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:10px;background:var(--paper2);color:var(--ink);font:600 14px 'Hanken Grotesk',system-ui,sans-serif;border:1px solid var(--line);} .st-fed.fresh{background:var(--good-bg);color:var(--good);border-color:transparent;}
+        .st-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;} .st-card .bl-field{margin:0;} .st-card .bl-field input{width:100%;box-sizing:border-box;}
+        .st-card .wrap2{position:relative;display:block;} .st-card .wrap2 input{padding-right:40px;} .st-card .wrap2 .pc{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--ink2);font-size:16px;}
+        .st-note{margin:0;font-size:14px;color:var(--ink2);line-height:1.45;min-height:2.9em;} .st-card .st-log{flex:none;width:100%;height:56px;min-height:56px;margin-top:auto;} .st-add{grid-column:1/-1;width:100%;}
+        @media (min-width:900px){.st-add{grid-column:auto;}}
         .bl-dest-hd h1{margin:2px 0 0;font-family:'Fraunces',serif;font-weight:600;font-size:32px;line-height:36px;color:var(--ink);}
         .bl-gear{width:48px;height:48px;border:1.5px solid var(--ink2);border-radius:12px;background:transparent;color:var(--ink);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:none;}
         .bl-gear.on{background:var(--chrome);color:var(--chrome-t);border-color:var(--chrome);}
@@ -4016,6 +3786,19 @@ export default function App() {
         .bl-sheet-rm{height:56px;padding:0 4px;border:none;background:transparent;color:var(--alert);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .bl-sheet-rm:disabled{opacity:.35;cursor:not-allowed;}
         .bl-sheet .bl-type{border:none;background:transparent;padding:0;}
         .bl-adv{margin-top:16px;border-top:1px solid var(--line);padding-top:6px;} .bl-adv>summary{min-height:56px;display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;cursor:pointer;} .bl-adv>summary span{font-weight:500;font-size:14px;color:var(--ink2);}
+        .bl-sheet .bl-rec-top{grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;} .bl-sheet .bl-rec-top > div:first-child{grid-column:auto;}
+        .bl-sheet .bl-rec-top label,.bl-sheet .bl-fixed label{display:block;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink);margin:0 0 6px;}
+        .bl-sheet .bl-rec-top input.n,.bl-sheet .bl-fixed input{height:52px;box-sizing:border-box;width:100%;font:600 18px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0 52px 0 14px;border:1px solid var(--ink2);border-radius:14px;background:var(--white);color:var(--ink);}
+        .bl-sheet .bl-rec-top .wrap2,.bl-sheet .bl-fixed .wrap{position:relative;display:block;} .bl-sheet .bl-rec-top .wrap2 .pc,.bl-sheet .bl-fixed .wrap .pc{position:absolute;right:14px;top:50%;transform:translateY(-50%);color:var(--ink2);font-size:16px;pointer-events:none;}
+        .bl-sheet .sh-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:10px;} .bl-sheet .sh-trio .cell{width:auto;margin:0;min-width:0;} .bl-sheet .sh-trio input{padding:0 26px 0 12px;} .bl-sheet .sh-trio .wrap .pc{right:10px;}
+        .bl-sheet .bl-hyd-solve input{width:110px;height:44px;font-size:16px;border-radius:12px;padding:0 10px;} .bl-sheet .bl-hyd-solve button{height:44px;padding:0 16px;font-size:14px;border-radius:12px;}
+        .bl-sheet .bl-loadsel-core{height:52px;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;border:1px solid var(--ink2);border-radius:14px;background:var(--white);color:var(--ink);padding:0 14px;}
+        .bl-sheet input[type=number]{-moz-appearance:textfield;appearance:textfield;} .bl-sheet input[type=number]::-webkit-inner-spin-button,.bl-sheet input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0;}
+        .bl-sheet .bl-rec-load{margin-bottom:14px;} .bl-sheet .bl-addrow,.bl-sheet .bl-add{width:100%;} .bl-sheet .bl-optimize{margin-bottom:14px;}
+        .bl-sheet .bl-rec-title{font:600 22px 'Fraunces',serif;margin:0 0 8px;}
+        .bl-sheet .bl-subhead{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:18px 0 8px;}
+        .bl-sheet .bl-adv{border:1px solid var(--line);border-radius:14px;background:var(--white);padding:0 14px;margin-top:16px;} .bl-sheet .bl-adv>summary{flex-wrap:wrap;gap:2px 10px;padding:8px 0;} .bl-sheet .bl-adv[open]{padding-bottom:14px;}
+        .bl-sheet .bl-sheet-rm{height:56px;padding:0 20px;border:2px solid var(--alert);border-radius:16px;background:transparent;color:var(--alert);} .bl-sheet .bl-sheet-ft .bl-sheet-done{flex:1;height:56px;border-radius:16px;}
         @media (min-width:900px){
           .bl-sheet-ov{align-items:stretch;justify-content:flex-end;}
           .bl-sheet{max-width:440px;max-height:none;height:100%;border-radius:0;box-shadow:-12px 0 40px -10px rgba(0,0,0,.35);}
@@ -4082,7 +3865,8 @@ export default function App() {
         .pf2-sw::after{content:"";position:absolute;left:4px;top:4px;width:24px;height:24px;border-radius:12px;background:var(--cream);transition:left .15s;} .pf2-sw:checked{background:var(--good);} .pf2-sw:checked::after{left:28px;}
         .pf2-sw:focus-visible{outline:3px solid var(--crust);outline-offset:2px;}
         .pf2-seg{width:200px;} .pf2-link{min-height:64px;border:1px solid var(--line);border-radius:12px;background:var(--white);display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-family:inherit;color:var(--ink);text-align:left;cursor:pointer;} .pf2-link b{display:block;font-size:16px;} .pf2-link small{font-size:14px;color:var(--ink2);} .pf2-link i{font-style:normal;font-size:24px;color:var(--ink2);}
-        @media (min-width:900px){ .pf2{flex-direction:row;align-items:flex-start;gap:28px;} .pf2-col:first-child{width:620px;flex:none;} .pf2-side{width:380px;flex:none;} }
+        @media (min-width:900px){ .pf2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start;gap:28px;} }
+        .pf2-mods{background:none;border:none;padding:0;gap:8px;} .pf2-mods .pf2-row{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:6px 16px;} .pf2-mods .pf2-row:first-child{border-top:1px solid var(--line);}
 
         .bl-levain2{display:flex;flex-direction:column;gap:14px;} .lv-cols{display:flex;flex-direction:column;gap:18px;} .lv-left,.lv-right{display:flex;flex-direction:column;gap:12px;min-width:0;}
         .lv-hint{margin:0;font-size:14px;line-height:20px;color:var(--ink2);}
@@ -4108,8 +3892,8 @@ export default function App() {
         .mx-lab{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:6px 0 10px;}
         .mx-body{display:flex;flex-direction:column;gap:6px;padding-bottom:96px;} .mx-col-l{display:flex;flex-direction:column;gap:10px;}
         @media (max-width:899px){.mx-body>.mx-col-r{order:1;} .mx-body>.mx-col-l{order:2;margin-top:8px;}}
-        .bl-basedough{margin-top:16px;} .bl-basedough>summary{cursor:pointer;list-style:none;min-height:48px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;} .bl-basedough>summary::-webkit-details-marker{display:none;}
         .mx-card.bl-build{border:2px solid var(--crust);border-radius:20px;background:var(--cream);padding:18px 16px;box-shadow:none;overflow:visible;}
+        .mx-titlerow{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;} .mx-tag{display:inline-flex;align-items:center;min-height:28px;padding:0 10px;border-radius:999px;background:var(--tag-bg);color:var(--tag-t);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;} .mx-tag.hyd{background:transparent;border:1px solid var(--line);color:var(--ink2);font-weight:600;}
         .mx-hd h2{font:600 26px 'Fraunces',serif;margin:0;color:var(--ink);} .mx-sub{display:block;font-size:14px;color:var(--ink2);margin-top:4px;}
         .mx-cells{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;} .mx-cells div{background:var(--paper2);border-radius:12px;padding:8px 10px;} .mx-cells small{display:block;font-size:14px;color:var(--ink2);} .mx-cells b{font:700 20px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;}
         .mx-card .bl-scald-call{background:#F6E4C3;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.4;color:var(--ink);margin-bottom:10px;}
@@ -4216,15 +4000,19 @@ export default function App() {
         .bl-root .dc-band .dc-acts button{color:var(--ink2);} .bl-root .dc-band .dc-acts button:hover{background:var(--paper2);color:var(--ink);}
         .bl-root .dc-band .dc-acts button.dc-status{border:1.5px solid var(--ink2);background:transparent;color:var(--ink);}
         .bl-root .dc-band .dc-acts button.dc-status.done{background:var(--good-bg);border-color:var(--good);color:var(--good);}
-        .bl-root .bl-rmcard{color:var(--alert);}
         .bl-root .bl-st-hero{background:var(--cream);border:1px solid var(--line);}
-        .bl-root .bl-st-name,.bl-root .bl-st-status .sts-text b,.bl-root .bl-st-recipe .str-hd,.bl-root .bl-st-recipe .str-row b{color:var(--ink);}
+        .bl-root .bl-st-name,.bl-root .bl-st-status .sts-text b{color:var(--ink);}
+        .bl-root .bl-st-status .sts-text span,.bl-root .bl-st-est{color:var(--ink2);} .bl-root .bl-st-status{background:var(--paper);border-color:var(--line);}
+        .bl-root .bl-st-recipe{background:var(--ink);} .bl-root .bl-st-recipe .str-hd,.bl-root .bl-st-recipe .str-row b{color:var(--on-ink);} .bl-root .bl-st-recipe .str-row{color:var(--on-ink);border-bottom-color:rgba(255,255,255,.14);} .bl-root .bl-st-recipe .str-row.tot b{color:var(--on-ink);} .bl-root .bl-st-recipe .str-hd{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:16px;}
         .bl-root .bl-panel h3,.bl-root .bl-st-panel h3{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);}
         .bl-root .bl-panel h3::before,.bl-root .bl-st-panel h3::before{content:none;}
+        @media (min-width:1000px){.bl-starter{max-width:none;display:grid;grid-template-columns:1fr 1fr;gap:0 20px;align-items:start;} .bl-starter .bl-st-hero{grid-column:1/-1;}}
         .bl-root .bl-field label,.bl-root .bl-field2 label,.bl-root .bl-mixday-field label{font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink);margin-bottom:6px;}
         .bl-root .bl-field input,.bl-root .bl-field select,.bl-root .bl-field2 input,.bl-root .bl-field2 select,.bl-root .bl-mixday-field input,.bl-root .bl-type select,.bl-root .bl-type input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]){min-height:52px;font-size:16px;font-weight:600;padding:0 14px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);color:var(--ink);box-sizing:border-box;}
         .bl-root .bl-type select{background-color:var(--white);}
         .bl-root .bl-add{height:52px;padding:0 18px;font-size:16px;font-weight:700;border:2px dashed var(--crust);border-radius:12px;color:var(--crust);}
+        .bl-root button:focus-visible,.bl-root a:focus-visible,.bl-root input:focus-visible,.bl-root select:focus-visible,.bl-root textarea:focus-visible,.bl-root [tabindex]:focus-visible,.bl-root summary:focus-visible{outline:3px solid var(--crust);outline-offset:2px;}
+        @media (prefers-reduced-motion:reduce){.bl-root *,.bl-root *::before,.bl-root *::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important;scroll-behavior:auto !important;}}
         .bl-root .bl-newday{height:56px;padding:0 24px;font-size:18px;font-weight:700;border-radius:12px;background:var(--chrome);color:var(--chrome-t);}
         .bl-root .bl-newday:hover{background:var(--chrome2);}
         .bl-root .bl-note{font-size:14px;color:var(--ink2);line-height:1.5;}
@@ -4241,11 +4029,11 @@ export default function App() {
         @media (min-width:900px){
           .bl-root{padding-left:262px;padding-bottom:40px;}
           .bl-dnav{top:0;bottom:0;right:auto;width:240px;height:auto;flex-direction:column;justify-content:flex-start;border-top:none;border-right:1px solid var(--line);padding:24px 16px;gap:6px;box-sizing:border-box;}
-          .bl-dnav .dn-brand{display:block;font-family:'Fraunces',serif;font-weight:600;font-size:24px;margin:0 0 18px 6px;color:var(--ink);}
+          .bl-dnav .dn-brand{display:block;margin:0 0 18px 6px;} .bl-dnav .dn-logo-w{display:block;width:150px;height:auto;} .bl-dnav .dn-logo-b{display:none;width:44px;height:44px;} .bl-root.dark .bl-dnav .dn-brand img{filter:invert(1);} .bl-root.nav-c .bl-dnav .dn-logo-w{display:none;} .bl-root.nav-c .bl-dnav .dn-logo-b{display:block;margin:0 auto;}
           .bl-dnav .dn-spacer{display:block;flex:1;}
           .bl-dnav .dn,.bl-dnav .dn-pref{display:flex;flex:none;flex-direction:row;justify-content:flex-start;gap:12px;height:52px;padding:0 14px;border-radius:12px;font-size:16px;}
           .bl-dnav .dn-pref{border:none;background:transparent;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);align-items:center;cursor:pointer;}
-          .bl-dnav .dn.on,.bl-dnav .dn-pref.on{background:var(--paper2);color:var(--ink);}
+          .bl-dnav .dn.on,.bl-dnav .dn-pref.on{background:var(--paper2);color:var(--ink);} .bl-dnav .dn:not(.on):hover,.bl-dnav .dn-pref:not(.on):hover{background:rgba(235,217,192,.5);color:var(--ink);} .bl-root.dark .bl-dnav .dn:not(.on):hover,.bl-root.dark .bl-dnav .dn-pref:not(.on):hover{background:color-mix(in srgb,var(--paper2) 50%,transparent);}
           .bl-gear{display:none;}
         }
         /* one dropdown arrow everywhere: same glyph, 14px from the right edge, text never runs under it */
@@ -4268,6 +4056,28 @@ export default function App() {
         .bl-root .bl-btn,.bl-root .td-next,.bl-root .rc-new,.bl-root .rc-save,.bl-root .rn-open,.bl-root .td-open,.bl-root .bl-feed-btn,.bl-root .help-send,.bl-root .bl-save,.bl-root .cs-btn,.bl-root .brc-ai-btn,.bl-root .bl-donebtn,.bl-root .dtc-apply,.bl-root .bl-anchor,.bl-root .bl-simple .btn,.bl-root .bl-sheet-done{background:var(--btn);color:var(--btn-t);border:1.5px solid var(--btn-line);box-shadow:none;transition:background .15s,color .15s,border-color .15s;}
         .bl-root .bl-btn:hover:not(:disabled),.bl-root .td-next:hover:not(:disabled),.bl-root .rc-new:hover:not(:disabled),.bl-root .rc-save:hover:not(:disabled),.bl-root .rn-open:hover:not(:disabled),.bl-root .td-open:hover:not(:disabled),.bl-root .bl-feed-btn:hover:not(:disabled),.bl-root .help-send:hover:not(:disabled),.bl-root .bl-save:hover:not(:disabled),.bl-root .cs-btn:hover:not(:disabled),.bl-root .brc-ai-btn:hover:not(:disabled),.bl-root .bl-donebtn:hover:not(:disabled),.bl-root .dtc-apply:hover:not(:disabled),.bl-root .bl-anchor:hover:not(:disabled),.bl-root .bl-simple .btn:hover:not(:disabled),.bl-root .bl-sheet-done:hover:not(:disabled){background:var(--btn-h);color:var(--btn-ht);border-color:var(--btn-line);}
         .bl-root .bl-btn:focus-visible,.bl-root .td-next:focus-visible,.bl-root .rc-new:focus-visible,.bl-root .rc-save:focus-visible,.bl-root .rn-open:focus-visible,.bl-root .td-open:focus-visible,.bl-root .bl-feed-btn:focus-visible,.bl-root .help-send:focus-visible,.bl-root .bl-save:focus-visible,.bl-root .cs-btn:focus-visible,.bl-root .brc-ai-btn:focus-visible,.bl-root .bl-donebtn:focus-visible,.bl-root .dtc-apply:focus-visible,.bl-root .bl-anchor:focus-visible,.bl-root .bl-simple .btn:focus-visible,.bl-root .bl-sheet-done:focus-visible{outline:2px solid var(--crust);outline-offset:2px;}
+        .label-print-overlay,.bl-root.dark .ms-form,.bl-root.dark .label-sheets,.bl-root.dark .label-stage{--paper:#F5F0E6;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--good:#2D6A4F;--good-bg:#DDEBE3;--alert:#A3261C;--alert-bg:#F6DDD9;--crust:#8A4B1F;--sand:#8A7D6B;--line-s:#E6DECF;--line-b:#C9BCA6;color:#1F1A15;}
+        .mx-chip.viewall.on{background:var(--ink);color:var(--on-ink);}
+        .mx-grid{display:grid;grid-template-columns:1fr;gap:16px;}
+        .mx-cardwrap{position:relative;display:flex;flex-direction:column;gap:10px;}
+        .mx-cardwrap.built .mx-card{opacity:.6;}
+        .mx-builtflag{position:absolute;top:12px;right:12px;z-index:2;padding:6px 12px;border-radius:99px;background:var(--good);color:var(--on-ink);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;}
+        .mx-cardbtn{height:56px;border-radius:14px;border:1.5px solid var(--btn-line);background:var(--btn);color:var(--btn-t);font:700 17px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;transition:background .15s,color .15s;}
+        .mx-cardbtn:hover{background:var(--btn-h);color:var(--btn-ht);}
+        .mx-cardbtn.undo{background:var(--cream);color:var(--ink);border-color:var(--line-b);}
+        .mx-cardbtn.undo:hover{background:var(--paper2);}
+        .mx-body.mx-all .mx-col-l>.mx-others,.mx-body.mx-all .mx-col-l>.mx-built,.mx-body.mx-all .mx-col-l>.mx-lab{display:none;}
+        @media (min-width:900px){
+          .mx-body.mx-all{display:block;}
+          .mx-body.mx-all>.mx-prog{max-width:520px;}
+          .mx-body.mx-all>.mx-col-r{margin-top:6px;}
+          .mx-body.mx-all>.mx-col-l{margin-top:22px;flex-direction:row;flex-wrap:wrap;max-width:760px;}
+          .mx-body.mx-all>.mx-col-l .mx-row{flex:1 1 260px;}
+          .mx-grid{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));align-items:start;}
+        }
+        .ms-per{display:inline-flex;border:1.5px solid #6a5238;border-radius:12px;overflow:hidden;}
+        .ms-per button{min-height:44px;padding:0 14px;border:none;background:transparent;color:#d8c4a8;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
+        .ms-per button.on{background:#d8c4a8;color:#1a0f07;}
         .bl-root.dark .rc-stats{background:var(--cream);color:var(--ink);border:1px solid var(--line);}
         @media print{.bl-root.dark{--paper:#F5F0E6;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--good:#2D6A4F;--good-bg:#DDEBE3;--alert:#A3261C;--alert-bg:#F6DDD9;--crust:#8A4B1F;--paper-0:rgba(245,240,230,0);background:#fff;color:#1F1A15;}}
 `}</style>
@@ -4276,8 +4086,8 @@ export default function App() {
         <div className={"bl-home" + (homeTab === "recipes" && builderView === "edit" && editingDraft ? " rc-ed" : "")}>
           <div className="bl-home-hd">
             <div className="bl-dest-hd">
-              <div><p className="eb">{homeTab === "prefs" ? "LIBRARY" : ({ today: "TODAY", bakedays: "RUNS", shop: "FROM YOUR RUNS" }[homeTab] || "LIBRARY")}</p>
-                <h1>{{ today: "Today", bakedays: "Plan", shop: "Shop", prefs: "Preferences" }[homeTab] || "Library"}</h1></div>
+              <div><p className="eb">{homeTab === "prefs" ? "SETTINGS" : ({ today: "TODAY", bakedays: "RUNS", shop: "FROM YOUR RUNS" }[homeTab] || "LIBRARY")}</p>
+                <h1>{{ today: "Today", bakedays: "Plan", shop: "Shop", prefs: "Preferences", recipes: "Recipes", equipment: "Equipment", starter: "Starters", pantry: "Pantry" }[homeTab] || "Library"}</h1></div>
               {isLibTab && <button className={"bl-gear" + (homeTab === "prefs" ? " on" : "")} data-f="home-prefs" aria-label="Preferences" onClick={() => setHomeTab(homeTab === "prefs" ? lastLib.current : "prefs")}>{GEAR_ICON}</button>}
             </div>
             {LIB_KEYS.indexOf(homeTab) !== -1 && <SlideTabs dataK="libtabs" value={homeTab} onChange={(k) => { setHomeTab(k); if (k === "recipes") setBuilderView("list"); }} options={[{ key: "recipes", label: "Recipes", f: "home-recipes" }, { key: "equipment", label: "Equipment", f: "home-equipment" }, { key: "starter", label: "Starters", f: "home-starter" }].concat(modules.pantry ? [{ key: "pantry", label: "Pantry", f: "home-pantry" }] : [])} />}
@@ -4296,7 +4106,7 @@ export default function App() {
                     return (
                       <div className="td-card" key={d.id} data-k="todayrun">
                         <div className="td-top"><InlineName as="b" value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /><span className="td-tag">{built > 0 ? "Mixing" : "Planned"}</span></div>
-                        <p>{(d.date || "—") + " · " + (act.length ? act.length + (act.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves" : "no recipes yet")}</p>
+                        <p>{fmtShortDay(d.date) + " · " + (act.length ? act.length + (act.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves" : "no recipes yet")}</p>
                         {built > 0 && <p>{built} {built === 1 ? "mix" : "mixes"} built</p>}
                         <button className="td-open" data-f="open-run" onClick={() => openDay(d.id)}>Open run</button>
                       </div>
@@ -4320,10 +4130,8 @@ export default function App() {
                 const sl = Array.isArray(d.day && d.day.slots) ? d.day.slots : [];
                 const active = sl.filter((s) => (s.loaves || 0) > 0);
                 const loaves = active.reduce((a, s) => a + (s.loaves || 0), 0);
-                const names = active.map((s) => (s.draft && s.draft.name) || "—").join(" · ");
                 const sess = Array.isArray(d.day && d.day.slots) ? d.day.slots.flatMap((s) => (s.sessions || [])) : [];
                 const bakeDates = [...new Set(sess.map((s) => s.date).filter(Boolean))].sort();
-                const bakeLine = bakeDates.length ? (bakeDates.length === 1 ? ("bake " + bakeDates[0]) : (bakeDates.length + " bake dates · " + bakeDates.map((d) => d.slice(5)).join(", "))) : "";
                 const done = !!d.complete;
                 const fmtD = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return iso; } };
                 const uniq = [...new Set(active.map((s) => (s.draft && s.draft.name) || "—"))];
@@ -4495,6 +4303,9 @@ export default function App() {
                   <div className="bl-field2"><label>Ref temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.levRefTemp ?? 24))} onChange={(e) => patchEdit({ levRefTemp: uToC(Number(e.target.value) || 0) })} /></div>
                     </div>
                 <div className="bl-re-row" data-k="levseed">
+                  {extraStarters.length > 0 && (
+                  <div className="bl-field2" data-k="levstarterpick"><label>Seed starter</label><select data-f="levStarter" value={starterPickId(editingDraft)} onChange={(e) => patchEdit(starterPickPatch(e.target.value))}><option value="">{starter.name} ({starter.refHyd}%)</option>{extraStarters.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.hyd}%)</option>)}</select></div>
+                  )}
                   <div className="bl-field2"><label>Seed starter hydration % <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={editingDraft.levSeedHyd ?? ""} onChange={(e) => patchEdit({ levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={editingDraft.levSeedName ?? ""} onChange={(e) => patchEdit({ levSeedName: e.target.value })} /></div>
                 </div>
@@ -4551,7 +4362,7 @@ export default function App() {
               </div>}
                 {editingIsRemix && <button className="bl-promote-btn" onClick={() => { promoteRemixToCore(editingRecipeId); setBuilderView("list"); }}>↑ Save as core recipe</button>}
               <div className="rc-bar" data-k="recbar">
-                <button className="rc-save" data-f="save-recipe" onClick={saveEdit}>Save recipe</button>
+                <button className="rc-save" data-f="save-recipe" onClick={saveEdit}>{savedFlash ? "Saved ✓" : "Save recipe"}</button>
                 {!editingIsRemix && <button className="rc-add" data-f="add-to-run" disabled={!openRunId} onClick={() => addRecipeToRun()}>Add to run</button>}
                 {editingRecipeId && <button className="rc-del" data-f="delete-recipe" aria-label="Delete recipe" onClick={() => setDelTarget({ id: editingRecipeId, name: editingDraft.name, kind: editingIsRemix ? "remix" : "core" })}>Delete</button>}
               </div>
@@ -4577,6 +4388,7 @@ export default function App() {
             const status = daysUntil < 0 ? "overdue" : daysUntil <= 1 ? "due" : "fresh";
             return (
             <div className={"bl-starter bl-slidepanel" + slideDir}>
+              <StartersOverview primary={starter} patchPrimary={patchStarter} onFedPrimary={markFedToday} extras={extraStarters} setExtras={setExtraStarters} status={status} tempUnit={tempUnit} />
               <div className="bl-st-hero">
                 <div className="bl-st-id">
                   <div className="bl-st-name">◆ {starter.name}</div>
@@ -4751,9 +4563,9 @@ export default function App() {
                   );
                 })()}
                 <div className="bl-rec-top">
-                  <div><label>Loaves</label><input className="n" type="number" min="0" value={t.loaves} onChange={(e) => setLoaves(ti, e.target.value)} /></div>
-                  <div><label>Loaf g</label><input className="n" type="number" min="0" value={t.loafWeight} onChange={(e) => setDraft(ti, { loafWeight: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div><label>Autolyse min</label><input className="n" type="number" min="0" value={t.autolyse ?? 45} onChange={(e) => setDraft(ti, { autolyse: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div><label>Loaves</label><div className="wrap2"><input className="n" type="number" min="0" inputMode="numeric" value={t.loaves} onChange={(e) => setLoaves(ti, e.target.value)} /><span className="pc">loaves</span></div></div>
+                  <div><label>Loaf weight</label><div className="wrap2"><input className="n" type="number" min="0" inputMode="numeric" value={t.loafWeight} onChange={(e) => setDraft(ti, { loafWeight: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">g</span></div></div>
+
                 </div>
                 {(() => {
                   const N = sm.loaves, mx = sm.maxLPB, bc = sm.batchCount;
@@ -4768,10 +4580,11 @@ export default function App() {
                     </div>
                   );
                 })()}
-                <div className="bl-subhead">Water · Salt</div>
-                <div className="bl-fixed">
+
+                <div className="bl-fixed sh-trio" data-k="shtrio">
                   <div className="cell"><label>Water</label><div className="wrap"><input type="number" min="0" value={t.water} onChange={(e) => setFixed(ti, "water", e.target.value)} /><span className="pc">%</span></div></div>
                   <div className="cell"><label>Salt</label><div className="wrap"><input type="number" min="0" value={t.salt} onChange={(e) => setFixed(ti, "salt", e.target.value)} /><span className="pc">%</span></div></div>
+                    <div className="cell"><label>Levain</label><div className="wrap"><input type="number" min="0" value={t.levain} onChange={(e) => setFixed(ti, "levain", e.target.value)} /><span className="pc">%</span></div></div>
                 </div>
 
                 
@@ -4793,7 +4606,8 @@ export default function App() {
                 <button className="bl-add" onClick={() => addInc(ti)}>+ Inclusion</button>
 
                 
-                <details className="bl-adv" data-k="sheetadv"><summary>More settings <span>flours, levain, liquids, scald, bake dates, container</span></summary>
+                <details className="bl-adv" data-k="sheetadv"><summary>Scald and levain overrides <span>Advanced · flours, levain, liquids, scald, bake dates, container</span></summary>
+                <div className="bl-rec-top two sh-auto"><div><label>Autolyse</label><div className="wrap2"><input className="n" data-f="autolyse" type="number" min="0" inputMode="numeric" value={t.autolyse ?? 45} onChange={(e) => setDraft(ti, { autolyse: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">min</span></div></div></div>
 <div className="bl-subhead">Flours · main flour balances to 100%</div>
                 {t.flours.map((f, idx) => (
                   <div className="ing-row" key={f.id}>
@@ -4809,7 +4623,6 @@ export default function App() {
                 <div className="bl-subhead bl-lev-sh">Levain <span className="bl-lev-starter">◆ {t.levSeedName || starter.name}</span></div>
                 <div className="bl-lev-section">
                   <div className="bl-fixed">
-                    <div className="cell"><label>Levain</label><div className="wrap"><input type="number" min="0" value={t.levain} onChange={(e) => setFixed(ti, "levain", e.target.value)} /><span className="pc">%</span></div></div>
                     <div className="cell"><label>Hydration</label><div className="wrap"><input type="number" min="0" value={t.levHyd ?? 80} onChange={(e) => setDraft(ti, { levHyd: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
                     <div className="cell"><label>Inoculation</label><div className="wrap"><input type="number" min="0" value={t.levInoc ?? 10} onChange={(e) => setDraft(ti, { levInoc: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
                   </div>
@@ -4819,6 +4632,9 @@ export default function App() {
                     <div className="bl-field2"><label>Whole grain in levain</label><div className="wrap2"><input type="number" min="0" value={t.levWhole ?? 0} onChange={(e) => setDraft(ti, { levWhole: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
                   </div>
                   <div className="bl-lev-grid" data-k="levseed">
+                    {extraStarters.length > 0 && (
+                  <div className="bl-field2" data-k="levstarterpick"><label>Seed starter</label><select data-f="levStarter" value={starterPickId(t)} onChange={(e) => setDraft(ti, starterPickPatch(e.target.value))}><option value="">{starter.name} ({starter.refHyd}%)</option>{extraStarters.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.hyd}%)</option>)}</select></div>
+                    )}
                     <div className="bl-field2"><label>Seed starter hydration <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><div className="wrap2"><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={t.levSeedHyd ?? ""} onChange={(e) => setDraft(ti, { levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
                     <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={t.levSeedName ?? ""} onChange={(e) => setDraft(ti, { levSeedName: e.target.value })} /></div>
                   </div>
@@ -5200,7 +5016,6 @@ export default function App() {
       {tab === "levain" && (() => {
         const nth = (gi) => { const ti = plan.list[gi].ti; const all = plan.list.map((b, i) => ({ b, i })).filter((x) => x.b.ti === ti); return all.length > 1 ? " " + (all.findIndex((x) => x.i === gi) + 1) : ""; };
         const mixName = (gi) => (types[plan.list[gi].ti].name || "Recipe") + nth(gi);
-        const buildOf = (gi) => levainPlan.builds.findIndex((bd) => bd.items.some((x) => x.gi === gi));
         const setComb = (gi, v) => setLevComb((c) => {
           const n = { ...c };
           const clear = (g) => { if (n[g] === "below" && n[g + 1] === "above") { delete n[g]; delete n[g + 1]; } else if (n[g] === "above" && n[g - 1] === "below") { delete n[g]; delete n[g - 1]; } else delete n[g]; };
@@ -5295,11 +5110,12 @@ export default function App() {
               const sa = scaldAmounts(t, b);
               // the scald is pre-made, so it is ONE ingredient at the bench: flour + liquid together
               const cols = (() => { const L = benchLines(t, b); if (!sa) return L; const out = []; let put = false; L.forEach((l) => { if (l.key === "scf" || l.key === "scw" || l.key === "scl" || l.key === "scx" || (sa.sc.exKeys[l.key])) { if (!put) { out.push({ key: "scald", name: "Scald", g: sa.dough, premade: true }); put = true; } } else out.push(l); }); return out; })();
+              const levN = (levainPlan.builds || []).findIndex((bd) => bd.items.some((x) => x.gi === i)) + 1;
               const base = schedule[i] ? schedule[i].base : 0;
               const mixStart = base + ((t && t.autolyse != null ? +t.autolyse : +params.autolyse) || 0);
               return (
                 <div className="bl-build active mx-card" key={i} data-k="mixcard" data-i={i}>
-                  <div className="mx-hd"><InlineName as="h2" value={t.name} onCommit={(v) => renameDraft(b.ti, v)} placeholder="Recipe name" /><span className="mx-sub">{b.size} {b.size === 1 ? "loaf" : "loaves"} · {fmtG(b.totalFlour)} g flour · {fmtG(b.dough)} g dough · {proofInfo(t.shape).label}</span></div>
+                  <div className="mx-hd"><div className="mx-titlerow"><InlineName as="h2" value={t.name} onCommit={(v) => renameDraft(b.ti, v)} placeholder="Recipe name" />{levN > 0 && <span className="mx-tag" data-k="levtag">Levain {levN}</span>}<span className="mx-tag hyd" data-k="hydtag">Hydration {Math.round(trueHydration(t) * 10) / 10}%</span></div><span className="mx-sub">{b.size} {b.size === 1 ? "loaf" : "loaves"} · {fmtG(b.totalFlour)} g flour · {fmtG(b.dough)} g dough · {proofInfo(t.shape).label}</span></div>
                   <div className="mx-cells">
                     <div><small>Autolyse</small><b>{fmtClock(startMin + base)}</b></div>
                     <div><small>Mix</small><b>{fmtClock(startMin + mixStart)}</b></div>
@@ -5331,7 +5147,7 @@ export default function App() {
               );
             };
             return (
-              <div className="mx-body" data-k="mixbody">
+              <div className={"mx-body" + (mixAll && nB > 1 ? " mx-all" : "")} data-k="mixbody">
 
               <div className="mx-prog" data-k="mixprog">
                 <div className="mx-prog-top"><b>{nDone} of {nB} {nB === 1 ? "mix" : "mixes"} built</b><span>{nextI != null ? "Next up: " + types[plan.list[nextI].ti].name : "All built"}</span></div>
@@ -5343,6 +5159,10 @@ export default function App() {
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0Z"/></svg>
                   {mixWaterTemp != null ? "Mix water " + showTemp(mixWaterTemp) : "Mix water temp"}
                 </button>
+                {nB > 1 && <button className={"mx-chip viewall" + (mixAll ? " on" : "")} data-f="mix-view-all" aria-pressed={mixAll} onClick={toggleMixAll}>
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                  {mixAll ? "One at a time" : "View all"}
+                </button>}
                 {mixWaterTemp != null && <button className="mx-chip x" aria-label="Clear mix water" onClick={() => setMixWaterTemp(null)}>×</button>}
                 <button className={"mx-chip awake" + (stayAwake ? " on" : "")} aria-pressed={stayAwake} data-f="awake" onClick={() => setStayAwake((v) => !v)}>
                   <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
@@ -5377,7 +5197,18 @@ export default function App() {
                   <button className="mx-row" data-f="printMixSheets" onClick={() => setMixSheetOpen(true)}><span><b>Print mix sheets</b><small>Batch sheets for the bench</small></span><i aria-hidden="true">›</i></button>
                 </div>
                 <div className="mx-col-r">
-                  {fi != null ? <>
+                  {mixAll && nB > 1 ? (
+                    <div className="mx-grid" data-k="mixall">
+                      {plan.list.map((_, i) => { const isDone = doneBatches.includes(i); return (
+                        <div className={"mx-cardwrap" + (isDone ? " built" : "")} key={i} data-k="mixallcard" data-i={i}>
+                          {isDone && <div className="mx-builtflag">Built ✓</div>}
+                          {renderCard(i)}
+                          {isDone
+                            ? <button className="mx-cardbtn undo" data-f="undo-card" onClick={() => setDoneBatches((d) => d.filter((x) => x !== i))}>Undo — reopen</button>
+                            : <button className="mx-cardbtn" data-f="done-card" onClick={() => setDoneBatches((d) => (d.includes(i) ? d : [...d, i]))}>Done — built ✓</button>}
+                        </div>); })}
+                    </div>
+                  ) : fi != null ? <>
                     <div className="mx-lab">Next up</div>
                     {renderCard(fi)}
                     <div className="mx-donebar"><button className="bl-donebtn" data-f="done-mix" onClick={() => completeAndNext(fi)}>Done — built ✓</button></div>
@@ -5386,27 +5217,6 @@ export default function App() {
               </div>
             );
           })()}
-          {baseDoughGroups.length > 0 && (
-            <details className="bl-basedough" data-k="basedough">
-              <summary className="bl-bd-hd"><span className="bl-bd-title">Shared base doughs</span><span className="bl-bd-sub">mix together · split at shaping</span></summary>
-              {baseDoughGroups.map((g, gi) => (
-                <div className="bl-bd-group" key={gi}>
-                  <div className="bl-bd-total">{fmtG(g.totalBase)} g base · {g.nBatches} {g.nBatches === 1 ? "mix" : "mixes"}{g.nBatches > 1 ? " (÷ evenly · " + (g.byFlour ? g.flourCapKg + " kg flour cap" : (g.cap / 1000) + " kg cap") + ")" : ""}</div>
-                  <div className="bl-bd-weigh">{g.weighOut.map((w, wi) => <span className="bl-bd-ing" key={wi}>{w.name} <b>{fmtG(w.g)} g</b>{eggCount(w.name, w.g) ? <em className="bl-eggnote"> · {eggCount(w.name, w.g)}</em> : null}</span>)}</div>
-                  <div className="bl-bd-split">
-                    {g.members.map((m, mi) => (
-                      <div className="bl-bd-member" key={mi}>
-                        <span className="bl-bd-mname">{m.loaves} × {m.name}</span>
-                        {m.inc.length > 0
-                          ? <span className="bl-bd-inc">+ {m.inc.map((x) => fmtG(x.g) + " g " + x.name).join(" · ")} at shape</span>
-                          : <span className="bl-bd-inc plain">plain</span>}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </details>
-          )}
           {calcOpen && <DoughTempCalc tempUnit={tempUnit} uToC={uToC} cToU={cToU} initial={calcInputs} current={mixWaterTemp} onApply={(c, inputs) => { setMixWaterTemp(c); setCalcInputs(inputs); }} onClose={() => setCalcOpen(false)} />}
         </div>
       )}
@@ -5623,7 +5433,8 @@ export default function App() {
       )}
 
       {/* ---------- TAB 7: FOOD SAFETY ---------- */}
-      {tab === "timers" && modules.timers && <TimerTab batches={plan.list} types={types} params={params} dayId={currentDayId} />}
+      {/* the timers stay mounted for the whole run so the clock and alarm keep going on other tabs; a finished timer pops up over whatever tab you are on. Leaving the run stops them. */}
+      {modules.timers && <TimerTab batches={plan.list} types={types} params={params} dayId={currentDayId} stayAwake={stayAwake} setStayAwake={setStayAwake} wakeMode={wakeMode} active={tab === "timers"} onOpen={() => goTab("timers")} />}
       {tab === "costs" && modules.costs && (
         <CostsTab res={costLock ? costLock.result : runCosts} locked={!!costLock} lockedAt={costLock ? costLock.at : 0}
           hours={costLock ? costLock.result.inputs.rentalHours : rentalHours} setHours={setRentalHours}
@@ -5672,7 +5483,7 @@ export default function App() {
       })()}
 
     <nav className="bl-dnav" data-k="destnav" aria-label="Main">
-      <div className="dn-brand"><span>B</span><span className="dn-rest">akeLab</span></div>
+      <div className="dn-brand"><img className="dn-logo-w" src={LOGO_WORD} alt="BakeLab" width="150" height="44" /><img className="dn-logo-b" src={LOGO_BTN} alt="BakeLab" width="44" height="44" /></div>
       {[["today", "Today"], ["plan", "Plan"], ["shop", "Shop"], ["library", "Library"]].map(([k, l]) => (
         <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => goHomeTab(k === "plan" ? "bakedays" : k === "library" ? lastLib.current : k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span></button>
       ))}
@@ -5694,19 +5505,25 @@ export default function App() {
     })()}
     {mixSheetOpen && (() => {
       const total = (plan.list || []).length;
-      const all = (plan.list || []).map((b, i) => mixSheetData({ b, i, total, t: types[b.ti], params, groupOf, showTemp, waterTemp: mixWaterTemp }));
+      const all = (plan.list || []).map((b, i) => mixSheetData({ b, i, total, t: types[b.ti], params, groupOf, showTemp, waterTemp: mixWaterTemp, mixDay: dayDate }));
       const shown = all.filter((L, i) => mixSheetOff.indexOf(i) === -1);
-      const fx = (MS_PAGE.w - MS_FORM.w) / 2, fy = (MS_PAGE.h - MS_FORM.h) / 2;
-      const marks = cropMarkRects(fx, fy, MS_FORM.w, MS_FORM.h);
+      const two = msPer === 2, PG = two ? MS_PAGE2 : MS_PAGE;
+      const fy = (PG.h - MS_FORM.h) / 2;
+      const fxs = two ? [(PG.w - (2 * MS_FORM.w + MS_PAGE2.gap)) / 2, (PG.w - (2 * MS_FORM.w + MS_PAGE2.gap)) / 2 + MS_FORM.w + MS_PAGE2.gap] : [(PG.w - MS_FORM.w) / 2];
+      const pages = []; for (let k = 0; k < shown.length; k += fxs.length) pages.push(shown.slice(k, k + fxs.length));
       return (
         <div className="label-print-overlay" data-k="mixsheets">
           <div className="label-print-ui">
-            <div className="lpu-title">Mix sheets<small>4&quot;×6.5&quot; portrait · {shown.length} sheet{shown.length === 1 ? "" : "s"} · one per page</small></div>
+            <div className="lpu-title">Mix sheets<small>4&quot;×6.5&quot; portrait · {shown.length} sheet{shown.length === 1 ? "" : "s"} · {two ? "two per page, landscape" : "one per page"}</small></div>
+            <div className="ms-per" role="group" aria-label="Sheets per page" data-k="msper">
+              <button className={!two ? "on" : ""} data-f="ms-per-1" aria-pressed={!two} onClick={() => chooseMsPer(1)}>1 per page</button>
+              <button className={two ? "on" : ""} data-f="ms-per-2" aria-pressed={two} onClick={() => chooseMsPer(2)}>2 per page</button>
+            </div>
             <div className="lpu-spacer" />
             <button className="lpu-print" data-f="mixSheetPrint" disabled={shown.length === 0} onClick={() => window.print()}>Print / Save PDF</button>
             <button className="lpu-close" onClick={() => setMixSheetOpen(false)} aria-label="Close">×</button>
           </div>
-          <div className="label-print-hint">Set the print dialog to <b>100% scale</b>, <b>margins: None</b> on Letter paper, and tick <b>Background graphics</b> so the dark badges print. Cut through the crop marks: each pair of matching ticks marks one edge of the 4&quot; × 6.5&quot; sheet.</div>
+          <div className="label-print-hint">Set the print dialog to <b>100% scale</b>, <b>margins: None</b> on Letter paper{two ? " (the page prints landscape, two sheets across)" : ""}, and tick <b>Background graphics</b> so the dark badges print. Cut through the crop marks: each pair of matching ticks marks one edge of the 4&quot; × 6.5&quot; sheet.</div>
           <div className="label-copies">
             <span className="lcp-hd">Print</span>
             {all.map((L, i) => (
@@ -5719,15 +5536,23 @@ export default function App() {
           <div className="label-stage">
             <div className="label-sheets">
               {shown.length === 0 && <div className="label-print-hint">No sheets selected.</div>}
-              {shown.map((L) => (
-                <React.Fragment key={L.n}>
-                {L.warns.map((w, wi) => <div className="label-print-hint ms-warn" data-k="mswhen" key={wi}>B{L.n}: {w}</div>)}
-                {mixSheetOver[L.n] && <div className="label-print-hint ms-warn" data-k="mswarn">B{L.n}: more than fits on this sheet, even at the smallest type. The lowest rows may be cut off, so check the preview below. Trim or combine ingredients before printing.</div>}
-                <div className="label-sheet ms-page" data-k="mspage" style={{ width: MS_PAGE.w + "in", height: MS_PAGE.h + "in", position: "relative" }}>
-                  {marks.map((m, mi) => <div className="ms-crop" key={mi} style={{ left: m.left + "in", top: m.top + "in", width: m.width + "in", height: m.height + "in" }} />)}
-                  <div style={{ position: "absolute", left: fx + "in", top: fy + "in", width: MS_FORM.w + "in", height: MS_FORM.h + "in" }}>
-                    <MixSheetForm L={L} tempUnit={tempUnit} onFit={onMixFit} />
-                  </div>
+              {pages.map((grp, pi) => (
+                <React.Fragment key={pi}>
+                {grp.map((L) => (
+                  <React.Fragment key={L.n}>
+                  {L.warns.map((w, wi) => <div className="label-print-hint ms-warn" data-k="mswhen" key={wi}>B{L.n}: {w}</div>)}
+                  {mixSheetOver[L.n] && <div className="label-print-hint ms-warn" data-k="mswarn">B{L.n}: more than fits on this sheet, even at the smallest type. The lowest rows may be cut off, so check the preview below. Trim or combine ingredients before printing.</div>}
+                  </React.Fragment>
+                ))}
+                <div className="label-sheet ms-page" data-k="mspage" data-per={fxs.length} style={{ width: PG.w + "in", height: PG.h + "in", position: "relative" }}>
+                  {grp.map((L, gi) => (
+                    <React.Fragment key={L.n}>
+                      {cropMarkRects(fxs[gi], fy, MS_FORM.w, MS_FORM.h).map((m, mi) => <div className="ms-crop" key={mi} style={{ left: m.left + "in", top: m.top + "in", width: m.width + "in", height: m.height + "in" }} />)}
+                      <div data-k="msslot" style={{ position: "absolute", left: fxs[gi] + "in", top: fy + "in", width: MS_FORM.w + "in", height: MS_FORM.h + "in" }}>
+                        <MixSheetForm L={L} tempUnit={tempUnit} onFit={onMixFit} />
+                      </div>
+                    </React.Fragment>
+                  ))}
                 </div>
                 </React.Fragment>
               ))}
