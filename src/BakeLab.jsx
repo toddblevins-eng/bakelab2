@@ -128,15 +128,15 @@ const proofInfo = (k) => PROOF_CONTAINERS.find((c) => c.key === k) || PROOF_CONT
 const DEFAULT_EQUIPMENT = {
   mixers: [{ id: "mx_spiral", name: "Large spiral mixer", flourKg: 0 }],
   ovens: [
-    { id: "ov_icombi", name: "Rational iCombi Pro", boule: 12, pullman1: 0, pullman2: 0 },
-    { id: "ov_dutch4", name: "Dutch oven oven (holds 4)", boule: 4, pullman1: 0, pullman2: 0 },
-    { id: "ov_dutch2", name: "Dutch oven oven (holds 2)", boule: 2, pullman1: 0, pullman2: 0 },
+    { id: "ov_icombi", name: "Rational iCombi Pro", boule: 12, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 },
+    { id: "ov_dutch4", name: "Dutch oven oven (holds 4)", boule: 4, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 },
+    { id: "ov_dutch2", name: "Dutch oven oven (holds 2)", boule: 2, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 },
   ],
 };
 const eqNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
 const cleanEquipment = (e) => {
   const mixers = (Array.isArray(e && e.mixers) ? e.mixers : []).filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Mixer"), flourKg: eqNum(x.flourKg) }));
-  const ovens = (Array.isArray(e && e.ovens) ? e.ovens : []).filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Oven"), boule: Math.floor(eqNum(x.boule)), pullman1: Math.floor(eqNum(x.pullman1)), pullman2: Math.floor(eqNum(x.pullman2)) }));
+  const ovens = (Array.isArray(e && e.ovens) ? e.ovens : []).filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Oven"), boule: Math.floor(eqNum(x.boule)), pullman1: Math.floor(eqNum(x.pullman1)), pullman2: Math.floor(eqNum(x.pullman2)), preheatMin: Number.isFinite(+x.preheatMin) && x.preheatMin !== "" && x.preheatMin !== null ? Math.max(0, Math.round(+x.preheatMin)) : 45, recoverMin: Number.isFinite(+x.recoverMin) && x.recoverMin !== "" && x.recoverMin !== null ? Math.max(0, Math.round(+x.recoverMin)) : 7 }));
   return { mixers, ovens };
 };
 // round and oval share the "boule" number; each Pullman size has its own
@@ -650,6 +650,40 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp, mi
   const scale = fitDown(ingAt), tscale = fitDown(stepAt);
   return { n: i + 1, total, name: t.name, size: b.size, dough: b.dough, totalFlour: b.totalFlour, totalWater: b.totalWater, shape: proofInfo(t.shape).label, ddt, bands, steps, scale, tscale, warns, dateText: fmtMixDay(mixDay) };
 }
+const fmtClock12 = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "PM" : "AM"; h = h % 12; if (h === 0) h = 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
+const fmtBakeDay = (iso) => { try { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long" }); } catch (e) { return ""; } };
+// The printable bake chart for one delivery day: one row per oven load, one column per bread.
+function BakeChart({ d, types, fmtTemp, ovenName }) {
+  const cols = d.breadTi, colTot = (ti) => d.loads.reduce((a, l) => a + l.parts.filter((p) => p.ti === ti).reduce((x, p) => x + p.n, 0), 0);
+  const title = (d.day ? fmtBakeDay(d.day) + " " : "") + "Bake Schedule";
+  return (
+    <div className="ob-chart" data-k="bakechart" data-day={d.day}>
+      <table>
+        <thead>
+          <tr className="ob-title"><th colSpan={cols.length + 4}>{title}{d.day ? <span> · {fmtShortDay(d.day)}</span> : null}</th></tr>
+          <tr><th className="l">Oven on at:</th><th className="t" data-k="ovenon">{fmtClock12(d.ovenOn)}</th>{cols.map((ti) => <th key={ti} className="b">{types[ti].name}</th>)}<th className="b">Bake total</th><th className="l">For</th></tr>
+        </thead>
+        <tbody>
+          {d.loads.map((l) => (
+            <tr key={l.i} data-k="bakeload">
+              <th className="l">Bake {l.i + 1}<small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
+              <td className="t">{fmtClock12(l.start)}</td>
+              {cols.map((ti) => { const n = l.parts.filter((p) => p.ti === ti).reduce((a, p) => a + p.n, 0); return <td key={ti} className="n">{n || ""}</td>; })}
+              <td className="n tot">{l.n}</td>
+              <td className="for">{l.parts.reduce((a, p) => { const x = a.find((c) => c.name === p.customer); if (x) x.n += p.n; else a.push({ name: p.customer, n: p.n }); return a; }, []).map((c) => c.name + " " + c.n).join(" · ")}</td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><th className="l">Last bake out</th><td className="t" data-k="lastout">{fmtClock12(d.lastOut)}</td>{cols.map((ti) => <td key={ti} className="n">{colTot(ti)}</td>)}<td className="n tot">{d.total}</td><td className="for" /></tr>
+        </tfoot>
+      </table>
+      <p className="ob-deliv" data-k="deliveries"><b>Deliveries:</b> {d.customers.map((c) => c.name + " " + c.n + (c.tm != null ? " by " + fmtClock12(c.tm) : "")).join("  ·  ")}{ovenName ? "  ·  " + ovenName : ""}</p>
+      {d.loads.filter((l) => l.temps.length > 1).map((l) => <p className="ob-warn" data-k="mixtemp" key={l.i}>Bake {l.i + 1} mixes breads baked at different temperatures ({l.temps.map((x) => fmtTemp(x)).join(" and ")}). It is set to the hottest and the longest time.</p>)}
+      {d.startsEarly && <p className="ob-warn" data-k="earlywarn">The oven would need to go on before midnight, the evening before. Move the final bake out later or split the orders over two days.</p>}
+    </div>
+  );
+}
 function MixSheetForm({ L, tempUnit, onFit }) {
   const ref = useRef(null);
   const sig = JSON.stringify([L.name, L.bands, L.steps, L.size, L.ddt, tempUnit]);
@@ -719,7 +753,7 @@ function MixSheetForm({ L, tempUnit, onFit }) {
 function EquipmentTab({ equipment, setEquipment }) {
   const [arm, setArm] = useState(null); // two taps to delete
   const upd = (kind, id, patch) => setEquipment((e) => ({ ...e, [kind]: e[kind].map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
-  const add = (kind) => setEquipment((e) => ({ ...e, [kind]: [...e[kind], kind === "mixers" ? { id: uid(), name: "New mixer", flourKg: 0 } : { id: uid(), name: "New oven", boule: 0, pullman1: 0, pullman2: 0 }] }));
+  const add = (kind) => setEquipment((e) => ({ ...e, [kind]: [...e[kind], kind === "mixers" ? { id: uid(), name: "New mixer", flourKg: 0 } : { id: uid(), name: "New oven", boule: 0, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 }] }));
   const del = (kind, id) => { if (arm !== id) { setArm(id); return; } setArm(null); setEquipment((e) => ({ ...e, [kind]: e[kind].filter((x) => x.id !== id) })); };
   const num = (v, set, step, ph) => <input type="number" inputMode="decimal" min="0" step={step || 1} placeholder={ph || "0"} value={v || ""} onChange={(e) => set(e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0))} />;
   const delBtn = (kind, id, f, label) => <button className={"eq-del" + (arm === id ? " armed" : "")} data-f={f} onClick={() => del(kind, id)}>{arm === id ? "Tap again to delete" : label}</button>;
@@ -748,6 +782,10 @@ function EquipmentTab({ equipment, setEquipment }) {
                 <div className="bl-field"><label>Boules / ovals per load</label>{num(o.boule, (v) => upd("ovens", o.id, { boule: Math.floor(v) }))}</div>
                 <div className="bl-field"><label>1 lb Pullmans per load</label>{num(o.pullman1, (v) => upd("ovens", o.id, { pullman1: Math.floor(v) }), 1, "Same")}</div>
                 <div className="bl-field"><label>2 lb Pullmans per load</label>{num(o.pullman2, (v) => upd("ovens", o.id, { pullman2: Math.floor(v) }), 1, "Same")}</div>
+              </div>
+              <div className="eq-duo">
+                <div className="bl-field"><label>Preheat (min)</label><input data-f="ovPreheat" type="number" inputMode="numeric" min="0" value={o.preheatMin ?? 45} onChange={(e) => upd("ovens", o.id, { preheatMin: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></div>
+                <div className="bl-field"><label>Recovery between loads (min)</label><input data-f="ovRecover" type="number" inputMode="numeric" min="0" value={o.recoverMin ?? 7} onChange={(e) => upd("ovens", o.id, { recoverMin: Math.max(0, Math.round(Number(e.target.value) || 0)) })} /></div>
               </div>
               <p className="eq-note">Loaves per load. A Pullman left empty uses the boule number. Different pan types can share a load: a load is full when their shares add up to one oven.</p>
               {delBtn("ovens", o.id, "ovDel", "Delete oven")}
@@ -996,7 +1034,7 @@ const DEFAULT_STARTER = {
 };
 const DAYS_KEY = "bakelab-days-v1";
 const LASTLOC_KEY = "bakelab-lastloc-v1"; // per-DEVICE (localStorage): where this device was last, so a home-screen launch reopens there
-const TAB_KEYS = ["plan", "prep", "levain", "build", "fold", "bake", "timers", "costs"];
+const TAB_KEYS = ["plan", "orders", "prep", "levain", "build", "fold", "bake", "timers", "costs"];
 const HOME_TAB_KEYS = ["today", "bakedays", "shop", "recipes", "pantry", "equipment", "starter", "prefs"];
 const LIB_KEYS = ["recipes", "equipment", "starter", "pantry"];
 // A sliding segmented control: the dark thumb glides to the chosen segment.
@@ -1020,6 +1058,7 @@ const SUN_ICON = <svg width="24" height="24" viewBox="-2 -2 28 28" fill="none" s
 const GEAR_ICON = <svg width="24" height="24" viewBox="-4 -4 32 32" fill="none" stroke="currentColor" strokeWidth="2.67" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>;
 // Optional modules. Everything in this list is OFF until switched on in Preferences; the data behind a module is kept either way.
 const MODULES = [
+  { key: "orders", label: "Orders", desc: "Customer orders by bread, delivery day and time. Totals feed the run and the oven bake schedule." },
   { key: "pantry", label: "Pantry", desc: "Ingredient list with prices and stock on hand, plus the stock check on Prep & Shop." },
   { key: "fold", label: "Bulk/Shape", desc: "Fold and shaping schedule for each batch." },
   { key: "bake", label: "Bake", desc: "Oven loads, bake times and bake settings." },
@@ -1027,7 +1066,7 @@ const MODULES = [
   { key: "costs", label: "Costs", desc: "Cost per loaf and run margins. Needs the Pantry module for prices.", needs: "pantry" },
 ];
 const SHOP_SKIP = /^(water|levain|tap water)$/i;
-const DEFAULT_MODULES = { pantry: false, fold: false, bake: false, timers: false, costs: false };
+const DEFAULT_MODULES = { orders: true, pantry: false, fold: false, bake: false, timers: false, costs: false };
 const cleanModules = (m) => { const o = { ...DEFAULT_MODULES }; if (m && typeof m === "object") MODULES.forEach((x) => { if (typeof m[x.key] === "boolean") o[x.key] = m[x.key]; }); if (!o.pantry) o.costs = false; return o; };
 
 
@@ -1364,7 +1403,7 @@ const normalizeFoodSafety = (fs) => {
     })),
   };
 };
-const defaultDay = () => ({ params: DEFAULTS, slots: DEFAULT_SLOTS.map((s) => ({ ...s, draft: cloneRecipe(s.draft) })), maxBatch: 19000, ambientTemp: 21, starterTemp: 21, feedMode: "auto", feedTime: "21:00", stagger: 45, offsets: [0, 45, 90, 135], startTime: "07:00", bakeDateTimes: {}, retard: {}, levBuffer: {}, levBufferPct: {}, levCombine: false, doughBuffer: false, doughBufferPct: 4, rentalHours: 0, rentalRate: null, soldLoaves: {}, costLock: null, deduction: null, doneBatches: [], foodSafety: defaultFoodSafety(), mixWaterTemp: null, calcInputs: null, helpChats: {}, mixerId: null, ovenId: null });
+const defaultDay = () => ({ params: DEFAULTS, slots: DEFAULT_SLOTS.map((s) => ({ ...s, draft: cloneRecipe(s.draft) })), maxBatch: 19000, ambientTemp: 21, starterTemp: 21, feedMode: "auto", feedTime: "21:00", stagger: 45, offsets: [0, 45, 90, 135], startTime: "07:00", bakeDateTimes: {}, retard: {}, levBuffer: {}, levBufferPct: {}, levCombine: false, doughBuffer: false, doughBufferPct: 4, rentalHours: 0, rentalRate: null, soldLoaves: {}, costLock: null, deduction: null, doneBatches: [], foodSafety: defaultFoodSafety(), mixWaterTemp: null, calcInputs: null, helpChats: {}, mixerId: null, ovenId: null, orders: [], bakeOutBy: "07:00" });
 const newDayEntry = (name, day) => ({ id: uid(), name: name || "New run", date: todayISO(), updatedAt: Date.now(), complete: false, day: day || defaultDay() });
 
 // Buffered text field: keeps a local value so the cursor/focus survives the
@@ -1724,7 +1763,20 @@ const benchLines = (t, b) => ingLines(t).filter((l) => l.pct > 0 && l.key !== "l
 const SCALD_BUF_DEFAULT = 5;
 const LOGO_WORD = "data:image/png;base64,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";
 const LOGO_BTN = "data:image/png;base64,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";
-const BUILD_ID = "2026-12-07 z21"; // bump on every delivery: it is shown in the header so the running build is never a guess
+// Which mixes share one levain build. levComb is {mixIndex: "g:<id>"}: the mixes with the same id are combined, wherever they sit in the order.
+// Older saves stored neighbour pairs ("below" / "above" / "both"); those are read back as groups too.
+const levKeysOf = (c, N) => {
+  const k = [], isG = (v) => typeof v === "string" && v.indexOf("g:") === 0;
+  for (let g = 0; g < N; g++) {
+    const v = c && c[g];
+    if (isG(v)) { k[g] = v; continue; }
+    const prev = c && c[g - 1];
+    if (g > 0 && (prev === "below" || prev === "both") && (v === "above" || v === "both")) { k[g - 1] = k[g - 1] || "g:c" + (g - 1); k[g] = k[g - 1]; }
+  }
+  return k;
+};
+const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
+const BUILD_ID = "2026-12-07 z29"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -1756,6 +1808,51 @@ const buildStages = (p) => {
 const parseTime = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + m; };
 const fmtClock = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "p" : "a"; h = h % 12; if (h === 0) h = 12; return `${h}:${String(m).padStart(2, "0")}${ap}`; };
 const fmtDur = (min) => { const t = Math.round(+min || 0); if (t < 60) return `${t}m`; const h = Math.floor(t / 60), m = t % 60; return m ? `${h}h ${m}m` : `${h}h`; };
+// ---- Orders: customers order breads for a delivery day and time; the tally feeds the run and the oven schedule is worked out from them ----
+const slotKeyOf = (sl, i) => (sl && (sl.coreRecipeId || (sl.draft && sl.draft.id))) || "slot" + i;
+const hmToMin = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || "")); return m ? Math.min(23, +m[1]) * 60 + Math.min(59, +m[2]) : null; };
+const orderTally = (orders) => { const t = {}; (orders || []).forEach((o) => { const q = Math.max(0, Math.floor(+o.qty || 0)); if (o.bread && q > 0) t[o.bread] = (t[o.bread] || 0) + q; }); return t; };
+// Oven loads for each delivery day. Orders are taken earliest delivery first and loaves are poured into loads in that order, mixing breads freely, so each load
+// is full (the oven's loaves per load) except the last, and one customer's bread is all baked before the next customer's. A load that mixes breads bakes for the longest time. The clock then runs BACKWARDS from "final bake out by": the last load comes out at that time, each earlier load
+// ends one recovery before the next one goes in, and the oven goes on one preheat before the first load.
+const buildOrderSchedule = ({ orders, slots, types, oven, params, bakeOutBy }) => {
+  const flatCap = Math.max(1, Math.floor(+params.ovenCap || 1));
+  const capFor = (shape) => { if (oven) { const c = ovenShapeCap(oven, shape) || ovenShapeCap(oven, "round"); if (c > 0) return c; } return flatCap; };
+  const preheat = Math.max(0, oven ? +oven.preheatMin || 0 : +params.preheatMin || 0), recover = Math.max(0, oven ? +oven.recoverMin || 0 : +params.recoverMin || 0);
+  const outAt = hmToMin(bakeOutBy); const end0 = outAt == null ? 420 : outAt;
+  const idx = {}; slots.forEach((sl, i) => { const k = slotKeyOf(sl, i); if (!(k in idx)) idx[k] = i; });
+  const valid = (orders || []).map((o, n) => ({ ...o, n, ti: idx[o.bread], q: Math.max(0, Math.floor(+o.qty || 0)), tm: hmToMin(o.time) })).filter((o) => o.ti != null && o.q > 0 && types[o.ti]);
+  const dayKeys = Array.from(new Set(valid.map((o) => o.day || ""))).sort();
+  const cFirst = {}; valid.forEach((o) => { const c = (o.customer || "").trim(); if (!(c in cFirst)) cFirst[c] = o.n; });
+  const days = dayKeys.map((day) => {
+    const list = valid.filter((o) => (o.day || "") === day).sort((a, b) => ((a.tm == null ? 1e4 : a.tm) - (b.tm == null ? 1e4 : b.tm)) || (cFirst[(a.customer || "").trim()] - cFirst[(b.customer || "").trim()]) || (a.n - b.n));
+    const loads = [];
+    list.forEach((o) => {
+      const t = types[o.ti], bakeMin = Math.max(1, +t.bakeMin || 45), steamMin = Math.min(bakeMin, Math.max(0, +t.steamMin || 0)), temp = +t.bakeTemp || 245, unit = 1 / capFor(t.shape);
+      for (let k = 0; k < o.q; k++) {
+        // strictly in delivery order: a loaf goes into the load being filled, and a new load only starts when that one is full
+        let ld = loads[loads.length - 1];
+        if (!ld || ld.room < unit - 1e-9) { ld = { bakeMin: 0, steamMin: 0, temp: 0, temps: [], room: 1, parts: [], n: 0 }; loads.push(ld); }
+        ld.room -= unit; ld.n++;
+        ld.bakeMin = Math.max(ld.bakeMin, bakeMin); ld.steamMin = Math.max(ld.steamMin, steamMin); ld.temp = Math.max(ld.temp, temp);
+        if (ld.temps.indexOf(Math.round(temp)) === -1) ld.temps.push(Math.round(temp));
+        const cust = (o.customer || "").trim() || "No name";
+        let p = ld.parts.find((x) => x.customer === cust && x.ti === o.ti);
+        if (!p) { p = { customer: cust, ti: o.ti, name: t.name, n: 0, tm: o.tm }; ld.parts.push(p); }
+        p.n++;
+      }
+    });
+    let cur = end0;
+    for (let i = loads.length - 1; i >= 0; i--) { loads[i].end = cur; loads[i].start = cur - loads[i].bakeMin; cur = loads[i].start - recover; }
+    loads.forEach((l, i) => { l.i = i; l.fill = Math.max(0, Math.min(1, 1 - l.room)); });
+    const breadTi = []; list.forEach((o) => { if (breadTi.indexOf(o.ti) === -1) breadTi.push(o.ti); });
+    const customers = []; list.forEach((o) => { const c = (o.customer || "").trim() || "No name"; if (!customers.some((x) => x.name === c)) customers.push({ name: c, tm: o.tm, n: 0 }); });
+    list.forEach((o) => { const c = customers.find((x) => x.name === ((o.customer || "").trim() || "No name")); c.n += o.q; });
+    const ovenOn = loads.length ? loads[0].start - preheat : null;
+    return { day, loads, breadTi, customers, ovenOn, firstIn: loads.length ? loads[0].start : null, lastOut: loads.length ? loads[loads.length - 1].end : null, total: loads.reduce((a, l) => a + l.n, 0), startsEarly: ovenOn != null && ovenOn < 0 };
+  });
+  return { days, preheat, recover };
+};
 const withCommas = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 const fmtG = (x) => { if (!x) return "—"; const v = Math.round(x * 10) / 10; return v >= 10 ? withCommas(Math.round(v)) : String(v); };
 const fmtKg = (g) => (g / 1000).toFixed(2) + "kg";
@@ -2006,6 +2103,8 @@ function AppInner() {
   const [tempUnit, setTempUnit] = useState("F");
   const [feedMode, setFeedMode] = useState("auto");
   const [levComb, setLevComb] = useState({});
+  const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
+  const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
   const [buySnap, setBuySnap] = useState([]);
   const [prepFilter, setPrepFilter] = useState("all");
@@ -2083,6 +2182,7 @@ function AppInner() {
   const [drag, setDrag] = useState(null);
   const [hover, setHover] = useState(null);
   const [tab, setTab] = useState("plan");
+  useEffect(() => { if (tab !== "levain") { setCombMode(false); setCombSel([]); } }, [tab]);
   const [sheetTi, setSheetTi] = useState(null);
   const [showTiming, setShowTiming] = useState(false);
   const [activeBatch, setActiveBatch] = useState(null);
@@ -2151,6 +2251,7 @@ function AppInner() {
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
+    setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || "") })) : []); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
     setPrepFilter("all"); setPrepShow("all");
@@ -2318,14 +2419,14 @@ function AppInner() {
   useEffect(() => {
     if (!loaded) return;
     if (homeTab === "pantry" && !modules.pantry) setHomeTab("recipes");
-    if (["fold", "bake", "timers", "costs"].indexOf(tab) !== -1 && !modules[tab]) setTab("plan");
+    if (["orders", "fold", "bake", "timers", "costs"].indexOf(tab) !== -1 && !modules[tab] && !(tab === "bake" && modules.orders)) setTab("plan");
   }, [loaded, modules, homeTab, tab]);
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -2447,17 +2548,19 @@ function AppInner() {
   }, [report, prepStatus]);
 
   // ---- levain builds (grouping, timing via water temp) ---------------------
+  // Two mixes can only share one levain build when their levain settings are identical.
+  const levSigOf = (t) => [+t.levHyd || 80, +t.levInoc || 10, +t.levRefInoc || 10, +t.levBuildHrs || 5, +t.levRefTemp || 24, +t.levWhole || 0, +t.levSugar || 0, (+t.levSugar || 0) > 0 ? normName(levSugarName(t)) : "", seedHydOf(t, starter.refHyd)].join("|");
   const levainPlan = useMemo(() => {
     const raw = [];
     // A mix joins the build of the mix above or below it when both sides say so (neighbours only) and the levain is the same.
-    const sigOf = (t) => [+t.levHyd || 80, +t.levInoc || 10, +t.levRefInoc || 10, +t.levBuildHrs || 5, +t.levRefTemp || 24, +t.levWhole || 0, +t.levSugar || 0, (+t.levSugar || 0) > 0 ? normName(levSugarName(t)) : "", seedHydOf(t, starter.refHyd)].join("|");
-    let grp = null;
+    let grp = null; const keyOf = levKeysOf(levComb, plan.list.length), byKey = {};
     plan.list.forEach((b, gi) => {
       const t = types[b.ti]; if (!t) return;
       const base = schedule[gi] ? schedule[gi].base : 0;
       const it = { gi, mixOff: base + ((t.autolyse != null ? +t.autolyse : +params.autolyse) || 0), levW: b.weights["levain"] || 0, lsgW: b.weights["lsg"] || 0 };
-      const join = grp && levComb[grp.lastGi] === "below" && levComb[gi] === "above" && sigOf(types[plan.list[grp.lastGi].ti]) === sigOf(t);
-      if (!join) { grp = { ti: b.ti, names: [], items: [], lastGi: gi }; raw.push(grp); }
+      const key = keyOf[gi], first = key ? byKey[key] : null;
+      const join = first && levSigOf(types[plan.list[first.items[0].gi].ti]) === levSigOf(t);
+      if (join) grp = first; else { grp = { ti: b.ti, names: [], items: [], lastGi: gi }; raw.push(grp); if (key && !byKey[key]) byKey[key] = grp; }
       if (grp.names.indexOf(t.name) === -1) grp.names.push(t.name);
       grp.items.push(it); grp.lastGi = gi;
     });
@@ -2543,14 +2646,21 @@ function AppInner() {
   const pantryForCheck = useMemo(() => deduction ? pantry.map((it) => { const ln = deduction.lines.find((l) => l.id === it.id); return ln ? { ...it, onHandBase: (it.onHandBase || 0) + ln.qty } : it; }) : pantry, [pantry, deduction]);
   const stockRows = useMemo(() => stockCheck(costLock ? costLock.result.demand : runCosts.demand, pantryForCheck, dayDate, todayISO()), [runCosts, costLock, pantryForCheck, dayDate]);
 
+  // ---- orders: tally into the run, and the oven schedule worked out from delivery order ----
+  const orderSched = useMemo(() => buildOrderSchedule({ orders, slots, types, oven, params, bakeOutBy }), [orders, slots, types, oven, params, bakeOutBy]);
+  const commitOrders = (fn) => {
+    const next = typeof fn === "function" ? fn(orders) : fn, was = orderTally(orders), now = orderTally(next);
+    setOrders(next);
+    setSlots((ss) => ss.map((sl, i) => { const k = slotKeyOf(sl, i); if (k in now) return sl.loaves === now[k] ? sl : { ...sl, loaves: now[k] }; if (k in was) return sl.loaves === 0 ? sl : { ...sl, loaves: 0 }; return sl; }));
+  };
   // ---- bake schedule: groups per-recipe sessions by date, one oven sequential ----
   const bakePlan = useMemo(() => {
     const flatCap = Math.max(1, Math.floor(+params.ovenCap || 1));
     // loaves of one pan type per load: from the selected oven (a blank Pullman number falls back to the boule number), else the flat "loaves per load"
     const capFor = (shape) => { if (oven) { const c = ovenShapeCap(oven, shape) || ovenShapeCap(oven, "round"); if (c > 0) return c; } return flatCap; };
     const cap = flatCap;
-    const preheat = Math.max(0, +params.preheatMin || 0);
-    const recover = Math.max(0, +params.recoverMin || 0);
+    const preheat = oven ? Math.max(0, +oven.preheatMin || 0) : Math.max(0, +params.preheatMin || 0);
+    const recover = oven ? Math.max(0, +oven.recoverMin || 0) : Math.max(0, +params.recoverMin || 0);
     // collect per-date recipe entries
     const dateMap = {};
     slots.forEach((slot, ti) => {
@@ -2733,6 +2843,8 @@ function AppInner() {
   const removeLiq = (ti, idx) => patchDraft(ti, (d) => ({ ...d, liquids: (d.liquids || []).filter((_, j) => j !== idx) }));
 
   // ---- recipe library ------------------------------------------------------
+  // A library recipe changed: every open run that still uses the old version of it (not just the one on screen) picks up the new one.
+  const pushCoreToDays = (r, oldCore) => { if (!oldCore) return; setDays((ds) => { let any = false; const nd = ds.map((d) => { if (d.complete || !d.day || !Array.isArray(d.day.slots)) return d; let ch = false; const sl = d.day.slots.map((x) => { if (x.coreRecipeId === r.id && x.draft && sameFormula(x.draft, oldCore)) { ch = true; return { ...x, draft: cloneRecipe(r) }; } return x; }); if (ch) any = true; return ch ? { ...d, day: { ...d.day, slots: sl } } : d; }); if (!any) return ds; persist(DAYS_KEY, nd); return nd; }); };
   const loadCoreRecipe = (ti, id) => { const r = coreRecipes.find((x) => x.id === id); if (r) patchSlot(ti, (s) => ({ ...s, coreRecipeId: id, draft: cloneRecipe(r) })); };
   const updateCoreFromSlot = (ti) => {
     const slot = slots[ti]; if (!slot || !slot.coreRecipeId) return;
@@ -2740,7 +2852,7 @@ function AppInner() {
     const norm = cloneRecipe(slot.draft); norm.flours = norm.flours.map((f, i) => (i === 0 ? { ...f, pct: mainPct(slot.draft) } : f));
     const r = { ...norm, id: slot.coreRecipeId };
     setCoreRecipes((rs) => rs.map((x) => x.id === r.id ? stampCore(x, r, "saved") : x));
-    if (oldCore) setSlots((ss) => ss.map((sl) => (sl.coreRecipeId === r.id && sameFormula(sl.draft, oldCore)) ? { ...sl, draft: cloneRecipe(r) } : sl));
+    if (oldCore) { setSlots((ss) => ss.map((sl) => (sl.coreRecipeId === r.id && sameFormula(sl.draft, oldCore)) ? { ...sl, draft: cloneRecipe(r) } : sl)); pushCoreToDays(r, oldCore); }
   };
   const saveSlotAsRemix = (ti) => { remixRecipe(ti); patchSlot(ti, (sl) => ({ ...sl, coreRecipeId: "" })); };
   const goPantry = () => { setHomeTab("pantry"); setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
@@ -2820,6 +2932,7 @@ function AppInner() {
       const curDone = !!(days.find((d) => d.id === currentDayId) || {}).complete;
       setCoreRecipes((rs) => editingRecipeId ? rs.map((x) => x.id === r.id ? stampCore(x, r, "saved") : x) : [stampCore(null, r), ...rs]);
       if (editingRecipeId && oldCore && !curDone) setSlots((ss) => ss.map((s) => (s.coreRecipeId === r.id && sameFormula(s.draft, oldCore)) ? { ...s, draft: cloneRecipe(r) } : s));
+      if (editingRecipeId && oldCore) pushCoreToDays(r, oldCore);
     }
     // on a wide screen the editor stays open (you are usually still tuning); on a phone it returns to the list
     const wide = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(min-width:900px)").matches;
@@ -2834,6 +2947,7 @@ function AppInner() {
     setCoreRecipes((rs) => rs.map((x) => (x.id === id ? rev : x)));
     if (editingRecipeId === id && !editingIsRemix) setEditingDraft(cloneRecipe(rev));
     if (!curDone) setSlots((ss) => ss.map((sl) => ((sl.coreRecipeId === id && sameFormula(sl.draft, cur)) ? { ...sl, draft: cloneRecipe(rev) } : sl)));
+    pushCoreToDays(rev, cur);
   };
   const deleteRemix = (id) => setRemixes((rs) => rs.filter((x) => x.id !== id));
   // duplicate: a copy is always a core recipe, with no edit history, opened straight away in the editor
@@ -3103,6 +3217,7 @@ function AppInner() {
         .eq-card .bl-field,.eq-card .eq-name{width:100%;margin:0;} .eq-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;} .eq-trio .bl-field label{min-height:2.6em;}
         @media (max-width:560px){.eq-trio{grid-template-columns:1fr;} .eq-trio .bl-field label{min-height:0;}}
         .eq-col .bl-add{width:100%;} .eq-del{padding:0;}
+        .eq-duo{display:grid;grid-template-columns:1fr 1fr;gap:12px;} @media (max-width:600px){.eq-duo{grid-template-columns:1fr;}}
         .eq-note{margin:-4px 0 0;font-size:14px;color:var(--ink2);line-height:1.45;}
         .eq-del{margin:0;align-self:flex-start;border:none;background:none;min-height:44px;padding:0;font-size:16px;font-weight:600;color:var(--ink);} .eq-del:hover{color:var(--alert);text-decoration:underline;} .eq-del.armed{padding:0 16px;border-radius:12px;}
         .bl-lev-sugar{display:flex;flex-wrap:wrap;gap:10px;margin:8px 0;align-items:flex-end;}
@@ -3621,6 +3736,17 @@ function AppInner() {
         .lpu-close{flex:none;border:none;background:rgba(245,239,227,.12);color:var(--tint);border-radius:8px;width:36px;height:36px;font-size:19px;line-height:1;cursor:pointer;}
         .label-print-hint{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:12px;color:#d8c4a8;background:#2f1c0f;padding:9px 18px;line-height:1.45;}
         .label-print-hint b{color:var(--tint);}
+        .ord-tobake{margin-bottom:16px;} .ord-panel h3{margin:0 0 6px;} .ord-note{margin:0 0 12px;font-size:14px;line-height:1.45;color:var(--ink2);} .ord-rows{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;}
+        .ord-row{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(150px,1.3fr) 90px 170px 160px 52px;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-row .bl-field{margin:0;min-width:0;} .ord-row input,.ord-row select{width:100%;box-sizing:border-box;}
+        .ord-x{height:52px;border:1px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink2);font-size:22px;cursor:pointer;}
+        @media (max-width:900px){.ord-row{grid-template-columns:1fr 1fr;} .ord-c,.ord-b{grid-column:1/-1;} .ord-x{grid-column:1/-1;}}
+        .ord-tally{margin-top:16px;} .ord-chips{display:flex;flex-wrap:wrap;gap:8px;} .ord-chip{padding:10px 14px;border-radius:999px;background:var(--paper2);font-size:16px;} .ord-chip b{font-size:18px;} .ord-chip.tot{background:var(--ink);color:var(--on-ink);}
+        .ord-set{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:14px;} .ord-set .bl-field{margin:0;} .ord-set input{width:160px;box-sizing:border-box;} .ord-oven{flex:1 1 260px;margin:0;}
+        .ob-chart{margin:0 0 18px;overflow-x:auto;} .ob-chart table{border-collapse:collapse;width:100%;font-size:16px;color:var(--ink);} .ob-chart th,.ob-chart td{border:1.5px solid var(--ink);padding:10px 12px;text-align:left;vertical-align:middle;background:var(--white);}
+        .ob-chart .ob-title th{background:var(--paper2);font:700 22px 'Fraunces',serif;} .ob-chart .ob-title th span{font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart thead tr:not(.ob-title) th{background:var(--paper2);}
+        .ob-chart .t,.ob-chart .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;} .ob-chart th.b{text-align:right;} .ob-chart th.l small{display:block;font:500 13px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart .tot{background:var(--paper);} .ob-chart tfoot th,.ob-chart tfoot td{background:var(--paper2);} .ob-chart .for{font-size:15px;}
+        .ord-bakes{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;} .ord-bk{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:15px;padding:8px 12px;border-radius:10px;background:var(--paper);} .ord-bk.diff{background:var(--tint);border:1.5px solid #e9c47e;} .ord-bkd{font-size:14px;color:var(--crust2);} .ord-bkd button{height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--crust);background:var(--white);color:var(--crust2);font:600 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;margin-left:6px;}
+        .ob-deliv{margin:10px 0 0;font-size:14px;color:var(--ink2);line-height:1.5;} .ob-warn{margin:8px 0 0;font-size:14px;color:var(--alert);font-weight:600;} .ord-print{margin-top:4px;}
         .label-stage{display:flex;justify-content:center;padding:24px 12px 48px;zoom:.62;}
         .label-sheets{display:flex;flex-direction:column;gap:22px;}
         .label-sheet{background:var(--white);box-shadow:0 6px 30px rgba(0,0,0,.45);}
@@ -3690,7 +3816,7 @@ function AppInner() {
         @media print { .ms-form, .ms-form *, .ms-crop { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
         @media (max-width:600px){ .label-stage{zoom:.42;} .label-print-ui{gap:9px;padding:11px 12px;} .lpu-spacer{flex-basis:100%;height:0;} }
         @media print {
-          @page { size: ${mixSheetOpen && msPer === 2 ? "11in 8.5in" : "8.5in 11in"}; margin: 0; }
+          @page { size: ${orderSheetOpen || (mixSheetOpen && msPer === 2) ? "11in 8.5in" : "8.5in 11in"}; margin: 0; }
           html, body { background:var(--white) !important; }
           .bl-root { display: none !important; }
           .label-print-overlay { position: static !important; inset:auto !important; background:var(--white) !important; overflow:visible !important; }
@@ -3951,6 +4077,8 @@ function AppInner() {
         .lv-top{display:flex;align-items:center;gap:8px;} .lv-top b{font-size:18px;line-height:24px;} .lv-tag{height:24px;padding:0 8px;border-radius:6px;background:var(--paper2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;}
         .lv-sub{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--ink2);} .lv-sub b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums;}
         .lv-sel{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;} .lv-sel select{height:52px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);padding:0 14px;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);}
+        .lv-combbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;} .lv-combbar>span{flex:1 1 200px;font-size:14px;color:var(--ink2);} .lv-cbtn{height:52px;min-width:52px;padding:0 20px;border-radius:14px;border:1.5px solid var(--ink2);background:var(--white);color:var(--ink);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .lv-cbtn.go{background:var(--ink);color:var(--on-ink);border-color:var(--ink);} .lv-cbtn[disabled]{opacity:.4;cursor:default;} .lv-cbtn.start{align-self:flex-start;}
+        .lv-chk{display:flex;align-items:center;gap:12px;min-height:52px;font-size:16px;font-weight:600;cursor:pointer;} .lv-chk.dis{opacity:.5;cursor:default;} .lv-chk input{width:28px;height:28px;accent-color:var(--ink);flex:none;} .lv-ticks{display:flex;flex-direction:column;gap:4px;} .lv-split{align-self:flex-end;height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--ink2);background:var(--white);color:var(--ink);font:600 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
         .lv-group{border:2px solid var(--crust);border-radius:18px;padding:8px;display:flex;flex-direction:column;gap:8px;background:#F3E7D4;} .lv-gh{display:flex;justify-content:space-between;padding:4px 8px 0;font-size:14px;font-weight:700;color:#6B3A15;}
         .lv-build{background:var(--chrome);color:var(--chrome-t);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:4px;} .lv-build p{margin:0;} .lv-bt{font-size:14px;font-weight:600;color:#DCCFB9;} .lv-big{font-size:40px;line-height:44px;font-weight:700;font-variant-numeric:tabular-nums;} .lv-bs{font-size:14px;color:#DCCFB9;}
         .lv-buf{margin-top:10px;min-height:56px;border-radius:10px;background:var(--chrome2);display:flex;align-items:center;gap:12px;padding:0 14px;font-size:16px;font-weight:600;} .lv-buf input[type=checkbox]{width:24px;height:24px;accent-color:var(--good);} .lv-buf .lbuffer-pct{margin-left:auto;display:inline-flex;align-items:center;gap:4px;color:var(--ink);} .lv-buf .lbuffer-pct input{width:64px;min-height:40px;border-radius:8px;border:none;text-align:center;font:700 18px 'Hanken Grotesk',system-ui,sans-serif;}
@@ -4485,8 +4613,8 @@ function AppInner() {
       </div>
 
       <div className={"bl-tabs bl-stepper" + (navHidden ? " navhidden" : "")} ref={tabsRef} role="tablist" aria-label="Run steps">
-        {[["plan", "Plan", "Plan"], ["prep", "Prep", "Prep"], ["levain", "Levain", "Levain"], ["build", "Mix", "Mix"], ["fold", "Bulk/Shape", "Bulk/Shape"], ["bake", "Bake", "Bake"], ["timers", "Timers", "Timers"], ["costs", "Costs", "Costs"]]
-          .filter((t) => !MODULES.some((m) => m.key === t[0]) || modules[t[0]])
+        {[["plan", "Plan", "Plan"], ["orders", "Orders", "Orders"], ["prep", "Prep", "Prep"], ["levain", "Levain", "Levain"], ["build", "Mix", "Mix"], ["fold", "Bulk/Shape", "Bulk/Shape"], ["timers", "Timers", "Timers"], ["bake", "Bake", "Bake"], ["costs", "Costs", "Costs"]]
+          .filter((t) => !MODULES.some((m) => m.key === t[0]) || modules[t[0]] || (t[0] === "bake" && modules.orders))
           .map((t, i) => (
             <button key={t[0]} role="tab" aria-selected={tab === t[0]} className={"bl-tab" + (tab === t[0] ? " on" : "")} data-f={"tab-" + t[0]} onClick={() => goTab(t[0])}><span className="num">{i + 1}</span><span className="tlabel">{t[1]}</span></button>
           ))}
@@ -4832,6 +4960,49 @@ function AppInner() {
       </>)}
       </>)}
 
+      {/* ---------- ORDERS ---------- */}
+      {tab === "orders" && modules.orders && (() => {
+        const breads = slots.map((sl, i) => ({ key: slotKeyOf(sl, i), name: (types[i] && types[i].name) || "Bread" }));
+        const tally = orderTally(orders), custs = Array.from(new Set(orders.map((o) => (o.customer || "").trim()).filter(Boolean)));
+        const upd = (id, patch) => commitOrders((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
+        const addOrder = () => commitOrders((os) => { const last = os[os.length - 1]; return [...os, { id: uid(), customer: last ? last.customer : "", bread: last && breads.some((b) => b.key === last.bread) ? last.bread : (breads[0] ? breads[0].key : ""), qty: 0, day: last ? last.day : addDaysISO(dayDate, 1), time: last ? last.time : "" }]; });
+        const totalLoaves = Object.values(tally).reduce((a, n) => a + n, 0);
+        return (
+        <div className="ord" data-k="orders">
+          <div className="bl-panel ord-panel">
+            <h3>Orders</h3>
+            {breads.length === 0 ? <p className="ord-note">Add breads to the run on Plan first, then enter the orders here.</p> : (
+              <React.Fragment>
+                <p className="ord-note">One line per customer, bread and delivery time. The totals below become the loaf counts for this run.</p>
+                <datalist id="ord-custs">{custs.map((c) => <option key={c} value={c} />)}</datalist>
+                <div className="ord-rows" data-k="orderrows">
+                  {orders.map((o) => (
+                    <div className="ord-row" key={o.id} data-k="orderrow">
+                      <div className="bl-field ord-c"><label>Customer</label><input data-f="ordCust" list="ord-custs" value={o.customer} onChange={(e) => upd(o.id, { customer: e.target.value })} placeholder="Customer" /></div>
+                      <div className="bl-field ord-b"><label>Bread</label><select data-f="ordBread" value={breads.some((b) => b.key === o.bread) ? o.bread : ""} onChange={(e) => upd(o.id, { bread: e.target.value })}>{!breads.some((b) => b.key === o.bread) && <option value="">Choose bread</option>}{breads.map((b) => <option key={b.key} value={b.key}>{b.name}</option>)}</select></div>
+                      <div className="bl-field ord-q"><label>Loaves</label><input data-f="ordQty" type="number" inputMode="numeric" min="0" value={o.qty || ""} onChange={(e) => upd(o.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} placeholder="0" /></div>
+                      <div className="bl-field ord-d"><label>Delivery day</label><input data-f="ordDay" type="date" value={o.day} onChange={(e) => upd(o.id, { day: e.target.value })} /></div>
+                      <div className="bl-field ord-t"><label>Delivery time</label><input data-f="ordTime" type="time" value={o.time} onChange={(e) => upd(o.id, { time: e.target.value })} /></div>
+                      <button className="ord-x" data-f="ordDel" aria-label="Remove this order" onClick={() => commitOrders((os) => os.filter((x) => x.id !== o.id))}>×</button>
+                    </div>
+                  ))}
+                </div>
+                <button className="bl-add ord-add" data-f="ordAdd" onClick={addOrder}>+ Add order</button>
+                {orders.length > 0 && (
+                  <div className="ord-tally" data-k="ordertally">
+                    <p className="eb bl-eb-sec">RUN TOTALS</p>
+                    <div className="ord-chips">{breads.filter((b) => tally[b.key]).map((b) => <span className="ord-chip" key={b.key} data-k="tallychip"><b>{tally[b.key]}</b> {b.name}</span>)}<span className="ord-chip tot" data-k="tallytotal"><b>{totalLoaves}</b> loaves</span></div>
+                  </div>
+                )}
+              </React.Fragment>
+            )}
+          </div>
+          {orders.length > 0 && <div className="ord-tobake"><button className="bl-add" data-f="to-bake" onClick={() => goTab("bake")}>See the bake schedule</button></div>}
+          <div className="pp-cont"><button className="bl-sheet-done" data-f="to-prep" onClick={() => goTab("prep")}>Continue to Prep</button></div>
+        </div>
+        );
+      })()}
+
       {/* ---------- TAB 2: PREP & SHOPPING ---------- */}
       {tab === "prep" && (() => {
         const stOf = (k) => prepStatus[k] || "";
@@ -5007,36 +5178,31 @@ function AppInner() {
       {tab === "levain" && (() => {
         const nth = (gi) => { const ti = plan.list[gi].ti; const all = plan.list.map((b, i) => ({ b, i })).filter((x) => x.b.ti === ti); return all.length > 1 ? " " + (all.findIndex((x) => x.i === gi) + 1) : ""; };
         const mixName = (gi) => (types[plan.list[gi].ti].name || "Recipe") + nth(gi);
-        const setComb = (gi, v) => setLevComb((c) => {
-          const n = { ...c };
-          const clear = (g) => { if (n[g] === "below" && n[g + 1] === "above") { delete n[g]; delete n[g + 1]; } else if (n[g] === "above" && n[g - 1] === "below") { delete n[g]; delete n[g - 1]; } else delete n[g]; };
-          clear(gi);
-          if (v === "below" && gi + 1 < plan.list.length) { clear(gi + 1); n[gi] = "below"; n[gi + 1] = "above"; }
-          if (v === "above" && gi > 0) { clear(gi - 1); n[gi] = "above"; n[gi - 1] = "below"; }
-          return n;
-        });
-        const combVal = (gi) => (levComb[gi] === "below" && levComb[gi + 1] === "above") ? "below" : (levComb[gi] === "above" && levComb[gi - 1] === "below") ? "above" : "none";
+        const sigAt = (g) => levSigOf(types[plan.list[g].ti]);
+        // Any mixes can be combined, as long as they use the same levain settings as the first one ticked.
+        const tickState = (gi) => (!combSel.length || combSel.includes(gi) || sigAt(gi) === sigAt(combSel[0])) ? { ok: true } : { ok: false, why: "Different levain settings." };
+        // Ticking a mix that is already combined ticks the whole group with it, so a third mix can be added to a pair.
+        const toggleTick = (gi) => { const ks = levKeysOf(levComb, plan.list.length), mem = ks[gi] ? ks.map((k, g) => (k === ks[gi] ? g : -1)).filter((g) => g >= 0) : [gi]; setCombSel((c) => (c.includes(gi) ? c.filter((x) => mem.indexOf(x) < 0) : [...c, ...mem.filter((x) => c.indexOf(x) < 0)])); };
+        const confirmComb = () => { if (combSel.length < 2) return; const id = "g:" + uid(); setLevComb((c) => { const k = levKeysOf(c, plan.list.length); combSel.forEach((g) => { k[g] = id; }); return levKeysToSave(k); }); setCombMode(false); setCombSel([]); };
+        const splitGroup = (items) => setLevComb((c) => { const k = levKeysOf(c, plan.list.length); items.forEach((x) => { k[x.gi] = null; }); return levKeysToSave(k); });
         const cards = [];
         levainPlan.builds.forEach((bd, bi) => {
           const inner = bd.items.slice().sort((a, b) => a.gi - b.gi).map((it) => {
-            const gi = it.gi, last = gi === plan.list.length - 1, first = gi === 0, v = combVal(gi);
+            const gi = it.gi;
             return (
               <div className="lv-mix" key={gi} data-k="levmix">
                 <div className="lv-top"><b>{mixName(gi)}</b><span className="lv-tag">{types[plan.list[gi].ti].levSeedName || starter.name}</span></div>
                 <div className="lv-sub"><span>Levain {bi + 1}</span><b>{fmtG(it.levW + (it.lsgW || 0))} g</b></div>
-                <label className="lv-sel"><span>Combine with</span>
-                  <select data-f={"comb-" + gi} value={v} onChange={(e) => setComb(gi, e.target.value)}>
-                    <option value="none">None</option>
-                    {!first && <option value="above">{"Above · " + mixName(gi - 1)}</option>}
-                    {!last && <option value="below">{"Below · " + mixName(gi + 1)}</option>}
-                  </select>
-                </label>
-                {last && <p className="lv-hint">Last in the stack, so there is no Below.</p>}
+                {combMode && (() => { const ts = tickState(gi); return (
+                  <div className="lv-ticks">
+                    <label className={"lv-chk" + (ts.ok ? "" : " dis")}><input type="checkbox" data-f={"comb-chk-" + gi} checked={combSel.includes(gi)} disabled={!ts.ok} onChange={() => toggleTick(gi)} /><span>Combine this mix</span></label>
+                    {!ts.ok && <p className="lv-hint" data-k="levdiff">{ts.why}</p>}
+                  </div>); })()}
               </div>
             );
           });
           cards.push(bd.items.length > 1
-            ? <div className="lv-group" key={bi} data-k="levgroup"><div className="lv-gh"><span>LEVAIN {bi + 1} · combined</span><b>{fmtG(bd.M + (bd.sugarL || 0))} g</b></div>{inner}</div>
+            ? <div className="lv-group" key={bi} data-k="levgroup"><div className="lv-gh"><span>LEVAIN {bi + 1} · combined</span><b>{fmtG(bd.M + (bd.sugarL || 0))} g</b></div>{inner}{!combMode && <button type="button" className="lv-split" data-f={"comb-split-" + bi} onClick={() => splitGroup(bd.items)}>Split apart</button>}</div>
             : <React.Fragment key={bi}>{inner}</React.Fragment>);
         });
         return (
@@ -5047,7 +5213,14 @@ function AppInner() {
             <div className="lv-cols">
               <div className="lv-left">
                 <p className="eb bl-eb-sec">MIXES, IN ORDER</p>
-                <p className="lv-hint">Combine neighbouring mixes to feed them from one levain build.</p>
+                <p className="lv-hint">Combine mixes to feed them from one levain build.</p>
+                {plan.list.length > 1 && (combMode ? (
+                  <div className="lv-combbar" data-k="combbar">
+                    <span>{combSel.length < 2 ? "Tick the mixes to combine." : combSel.length + " mixes ticked."}</span>
+                    <button type="button" className="lv-cbtn go" data-f="comb-confirm" disabled={combSel.length < 2} onClick={confirmComb}>Combine {combSel.length >= 2 ? combSel.length + " mixes" : ""}</button>
+                    <button type="button" className="lv-cbtn" data-f="comb-cancel" onClick={() => { setCombMode(false); setCombSel([]); }}>Cancel</button>
+                  </div>
+                ) : <button type="button" className="lv-cbtn start" data-f="comb-start" onClick={() => { setCombMode(true); setCombSel([]); }}>Combine</button>)}
                 {cards}
               </div>
               <div className="lv-right">
@@ -5298,144 +5471,179 @@ function AppInner() {
       })()}
 
       {/* ---------- TAB 6: BAKE ---------- */}
-      {tab === "bake" && modules.bake && (
-        <div className="bl-panel">
-          <h3>Bake — set dates on each recipe card in Plan</h3>
-          <div className="bl-cond">
-            {oven
-              ? <div className="bl-field2 eq-ro"><label>Loaves per load</label><div className="eq-roval" data-k="ovensum">{oven.name}: {oven.boule || "–"} boules/ovals · {oven.pullman1 || "–"} 1 lb Pullmans · {oven.pullman2 || "–"} 2 lb Pullmans <span>(change the oven on the Plan tab)</span></div></div>
-              : <div className="bl-field2"><label>Loaves per load</label><input type="number" min="1" value={params.ovenCap ?? 2} onChange={(e) => setP("ovenCap", e.target.value)} /></div>}
-            <div className="bl-field2"><label>Preheat (min)</label><input type="number" min="0" value={params.preheatMin ?? 45} onChange={(e) => setP("preheatMin", e.target.value)} /></div>
-            <div className="bl-field2"><label>Recover between (min)</label><input type="number" min="0" value={params.recoverMin ?? 7} onChange={(e) => setP("recoverMin", e.target.value)} /></div>
-            {bakePlan.notes.length > 0 && <div className="eq-warn eq-bakenote" data-k="ovennotes">{bakePlan.notes.join(" ")}</div>}
-          </div>
-          {types.map((t, ti) => (plan.summaries[ti] && plan.summaries[ti].loaves > 0 ? (
-            <div className="bl-levparams" key={ti}>
-              <span className="nm">{t.name} <em className="bl-ordbadge">bake #{t.bakeOrder || ti + 1}</em></span>
-              <div className="bl-field2"><label>Bake temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(t.bakeTemp ?? 245))} onChange={(e) => setDraft(ti, { bakeTemp: uToC(Number(e.target.value) || 0) })} /></div>
-              <div className="bl-field2"><label>Bake time (min)</label><input type="number" min="1" value={t.bakeMin ?? 45} onChange={(e) => setDraft(ti, { bakeMin: Math.max(1, Number(e.target.value) || 0) })} /></div>
-              <div className="bl-field2"><label>Steam (min)</label><input type="number" min="0" value={t.steamMin ?? 20} onChange={(e) => setDraft(ti, { steamMin: Math.max(0, Number(e.target.value) || 0) })} /></div>
+      {tab === "bake" && (modules.bake || modules.orders) && (
+        <div data-k="baketab">
+          <div className="bl-panel ord-panel">
+            <h3>Bake schedule</h3>
+            <div className="ord-set">
+              <div className="bl-field ord-t"><label>Final bake out by</label><input data-f="bakeOutBy" type="time" value={bakeOutBy} onChange={(e) => setBakeOutBy(e.target.value || "07:00")} /></div>
+              <p className="ord-note ord-oven" data-k="orderoven">{oven ? <React.Fragment>{oven.name}: {oven.boule || "–"} per load · {oven.preheatMin ?? 45} min preheat · {oven.recoverMin ?? 7} min recovery. Change the oven on Plan, the times on Equipment.</React.Fragment> : <React.Fragment>No oven picked on Plan, so loads use {params.ovenCap || 1} loaves, {params.preheatMin ?? 45} min preheat and {params.recoverMin ?? 7} min recovery.</React.Fragment>}</p>
             </div>
-          ) : null))}
-
-          {bakePlan.pool.length > 0 && (
-            <div className="bl-pool">
-              <div className="bl-pool-hd">Shaped pool — loaves across all bake dates</div>
-              {bakePlan.pool.map((p) => (
-                <div className={"bl-pool-row" + (p.remaining < 0 ? " over" : "")} key={p.ti}>
-                  <span className="pr-nm">{p.name}</span>
-                  <span className="pr-fig">{p.allocated} / {p.shaped} scheduled</span>
-                  <span className={"pr-rem" + (p.remaining < 0 ? " over" : p.remaining === 0 ? " done" : "")}>{p.remaining < 0 ? `${-p.remaining} over` : p.remaining === 0 ? "all placed" : `${p.remaining} unplaced`}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {bakePlan.dateSchedules.length === 0 ? (
-            <div className="bl-emptytab">Add bake sessions to your recipe cards in Plan to build an oven schedule.</div>
-          ) : (
-            <div className="bl-date-schedules">
-              {bakePlan.dateSchedules.map((ds) => {
-                const bs = parseTime(bakeDateTimes[ds.date] || "08:00");
-                return (
-                  <div className="bl-datesect" key={ds.date}>
-                    <div className="bl-datesect-hd">
-                      <span className="ds-date">{ds.date}</span>
-                      <div className="ss-start"><label>Oven on</label><input type="time" value={bakeDateTimes[ds.date] || "08:00"} onChange={(e) => setOvenTime(ds.date, e.target.value)} /></div>
+            {(() => {
+              const used = Array.from(new Set(orders.filter((o) => (+o.qty || 0) > 0).map((o) => o.bread))), rows = [];
+              slots.forEach((sl, i) => { if (used.indexOf(slotKeyOf(sl, i)) === -1 || !types[i]) return; const core = sl.coreRecipeId ? coreRecipes.find((x) => x.id === sl.coreRecipeId) : null; const t = types[i]; const same = !core || (+core.bakeTemp || 245) === (+t.bakeTemp || 245) && (+core.bakeMin || 45) === (+t.bakeMin || 45) && (+core.steamMin || 0) === (+t.steamMin || 0); rows.push({ i, t, core, same }); });
+              if (!rows.length) return null;
+              return (
+                <div className="ord-bakes" data-k="bakesettings">
+                  {rows.map((r) => (
+                    <div className={"ord-bk" + (r.same ? "" : " diff")} key={r.i} data-k="bakesetting">
+                      <span><b>{r.t.name}</b> bakes {r.t.bakeMin ?? 45} min at {showTemp(r.t.bakeTemp ?? 245)}</span>
+                      {!r.same && <span className="ord-bkd">Library recipe: {r.core.bakeMin ?? 45} min at {showTemp(r.core.bakeTemp ?? 245)}. <button data-f={"useLibBake-" + r.i} onClick={() => patchSlot(r.i, (sl) => ({ ...sl, draft: { ...sl.draft, bakeTemp: r.core.bakeTemp, bakeMin: r.core.bakeMin, steamMin: r.core.steamMin } }))}>Use library settings</button></span>}
                     </div>
-                    {ds.loadCount === 0 ? <div className="bl-sessempty">No loaves for this date.</div> : (<>
-                      <div className="bl-preheat">Oven on <b>{fmtClock(bs)}</b> · preheat {bakePlan.preheat} min → first load <b>{fmtClock(bs + ds.firstIn)}</b> · last out <b>{fmtClock(bs + ds.lastOut)}</b> · {fmtDur(ds.lastOut)} running · {ds.loadCount} {ds.loadCount === 1 ? "load" : "loads"} / {ds.totalLoaves} loaves</div>
-                      {ds.items && ds.items.length > 0 && (
-                        <div className="bl-profiles">
-                          <span className="bl-prof-lbl">bake profiles:</span>
-                          {ds.items.map((it, k) => (
-                            <span key={k} className="bl-prof">{it.name} ({it.loaves}) · {showTemp(it.temp)} · {it.bakeMin}m · {it.steamMin}m steam</span>
+                  ))}
+                </div>);
+            })()}
+            {orderSched.days.length === 0 ? <p className="ord-note" data-k="nobake">Enter orders with a bread and a quantity to see the bake schedule.</p> : (
+              <React.Fragment>
+                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} />)}
+                <button className="bl-sheet-done ord-print" data-f="orderPrint" onClick={() => setOrderSheetOpen(true)}>Print bake schedule</button>
+              </React.Fragment>
+            )}
+          </div>
+          {modules.bake && (
+        <div className="bl-panel">
+            <h3>Bake — set dates on each recipe card in Plan</h3>
+            <div className="bl-cond">
+              {oven
+                ? <div className="bl-field2 eq-ro"><label>Loaves per load</label><div className="eq-roval" data-k="ovensum">{oven.name}: {oven.boule || "–"} boules/ovals · {oven.pullman1 || "–"} 1 lb Pullmans · {oven.pullman2 || "–"} 2 lb Pullmans <span>(change the oven on the Plan tab)</span></div></div>
+                : <div className="bl-field2"><label>Loaves per load</label><input type="number" min="1" value={params.ovenCap ?? 2} onChange={(e) => setP("ovenCap", e.target.value)} /></div>}
+              {oven
+                ? <div className="bl-field2 eq-ro"><label>Preheat · recovery</label><div className="eq-roval" data-k="ovenheat">{oven.preheatMin ?? 45} min preheat · {oven.recoverMin ?? 7} min recovery <span>(set on the Equipment tab)</span></div></div>
+                : <React.Fragment>
+                  <div className="bl-field2"><label>Preheat (min)</label><input type="number" min="0" value={params.preheatMin ?? 45} onChange={(e) => setP("preheatMin", e.target.value)} /></div>
+                  <div className="bl-field2"><label>Recover between (min)</label><input type="number" min="0" value={params.recoverMin ?? 7} onChange={(e) => setP("recoverMin", e.target.value)} /></div>
+                </React.Fragment>}
+              {bakePlan.notes.length > 0 && <div className="eq-warn eq-bakenote" data-k="ovennotes">{bakePlan.notes.join(" ")}</div>}
+            </div>
+            {types.map((t, ti) => (plan.summaries[ti] && plan.summaries[ti].loaves > 0 ? (
+              <div className="bl-levparams" key={ti}>
+                <span className="nm">{t.name} <em className="bl-ordbadge">bake #{t.bakeOrder || ti + 1}</em></span>
+                <div className="bl-field2"><label>Bake temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(t.bakeTemp ?? 245))} onChange={(e) => setDraft(ti, { bakeTemp: uToC(Number(e.target.value) || 0) })} /></div>
+                <div className="bl-field2"><label>Bake time (min)</label><input type="number" min="1" value={t.bakeMin ?? 45} onChange={(e) => setDraft(ti, { bakeMin: Math.max(1, Number(e.target.value) || 0) })} /></div>
+                <div className="bl-field2"><label>Steam (min)</label><input type="number" min="0" value={t.steamMin ?? 20} onChange={(e) => setDraft(ti, { steamMin: Math.max(0, Number(e.target.value) || 0) })} /></div>
+              </div>
+            ) : null))}
+  
+            {bakePlan.pool.length > 0 && (
+              <div className="bl-pool">
+                <div className="bl-pool-hd">Shaped pool — loaves across all bake dates</div>
+                {bakePlan.pool.map((p) => (
+                  <div className={"bl-pool-row" + (p.remaining < 0 ? " over" : "")} key={p.ti}>
+                    <span className="pr-nm">{p.name}</span>
+                    <span className="pr-fig">{p.allocated} / {p.shaped} scheduled</span>
+                    <span className={"pr-rem" + (p.remaining < 0 ? " over" : p.remaining === 0 ? " done" : "")}>{p.remaining < 0 ? `${-p.remaining} over` : p.remaining === 0 ? "all placed" : `${p.remaining} unplaced`}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+  
+            {bakePlan.dateSchedules.length === 0 ? (
+              <div className="bl-emptytab">Add bake sessions to your recipe cards in Plan to build an oven schedule.</div>
+            ) : (
+              <div className="bl-date-schedules">
+                {bakePlan.dateSchedules.map((ds) => {
+                  const bs = parseTime(bakeDateTimes[ds.date] || "08:00");
+                  return (
+                    <div className="bl-datesect" key={ds.date}>
+                      <div className="bl-datesect-hd">
+                        <span className="ds-date">{ds.date}</span>
+                        <div className="ss-start"><label>Oven on</label><input type="time" value={bakeDateTimes[ds.date] || "08:00"} onChange={(e) => setOvenTime(ds.date, e.target.value)} /></div>
+                      </div>
+                      {ds.loadCount === 0 ? <div className="bl-sessempty">No loaves for this date.</div> : (<>
+                        <div className="bl-preheat">Oven on <b>{fmtClock(bs)}</b> · preheat {bakePlan.preheat} min → first load <b>{fmtClock(bs + ds.firstIn)}</b> · last out <b>{fmtClock(bs + ds.lastOut)}</b> · {fmtDur(ds.lastOut)} running · {ds.loadCount} {ds.loadCount === 1 ? "load" : "loads"} / {ds.totalLoaves} loaves</div>
+                        {ds.items && ds.items.length > 0 && (
+                          <div className="bl-profiles">
+                            <span className="bl-prof-lbl">bake profiles:</span>
+                            {ds.items.map((it, k) => (
+                              <span key={k} className="bl-prof">{it.name} ({it.loaves}) · {showTemp(it.temp)} · {it.bakeMin}m · {it.steamMin}m steam</span>
+                            ))}
+                          </div>
+                        )}
+                        <div className="bl-loads">
+                          {ds.sched.map((ld, idx) => (
+                            <React.Fragment key={idx}>
+                              {idx > 0 && bakePlan.recover > 0 && <div className="bl-recover">↻ recover {bakePlan.recover} min</div>}
+                              <div className="bl-load">
+                                <div className="lo-no">{ld.i + 1}</div>
+                                <div className="lo-body">
+                                  <div className="lo-hd"><span className="lo-nm">{ld.label}</span><span className="lo-n">{ld.n} {ld.n === 1 ? "loaf" : "loaves"}{oven ? " · " + Math.round(ld.fill * 100) + "% full" : ""}</span><span className="lo-temp">{showTemp(ld.temp)}</span></div>
+                                  <div className="lo-bar">
+                                    {ld.steamMin > 0 && <div className="seg steam" style={{ flexGrow: ld.steamMin }} title="steam" />}
+                                    {ld.bakeMin - ld.steamMin > 0 && <div className="seg vent" style={{ flexGrow: ld.bakeMin - ld.steamMin }} title="dry (steam released)" />}
+                                  </div>
+                                  <div className="lo-times">
+                                    <span>in <b>{fmtClock(bs + ld.startOff)}</b></span>
+                                    {ld.steamMin > 0 && ld.steamMin < ld.bakeMin && <span className="vent">release {fmtClock(bs + ld.ventOff)}</span>}
+                                    <span>out <b>{fmtClock(bs + ld.endOff)}</b></span>
+                                  </div>
+                                </div>
+                              </div>
+                            </React.Fragment>
                           ))}
                         </div>
-                      )}
-                      <div className="bl-loads">
-                        {ds.sched.map((ld, idx) => (
-                          <React.Fragment key={idx}>
-                            {idx > 0 && bakePlan.recover > 0 && <div className="bl-recover">↻ recover {bakePlan.recover} min</div>}
-                            <div className="bl-load">
-                              <div className="lo-no">{ld.i + 1}</div>
-                              <div className="lo-body">
-                                <div className="lo-hd"><span className="lo-nm">{ld.label}</span><span className="lo-n">{ld.n} {ld.n === 1 ? "loaf" : "loaves"}{oven ? " · " + Math.round(ld.fill * 100) + "% full" : ""}</span><span className="lo-temp">{showTemp(ld.temp)}</span></div>
-                                <div className="lo-bar">
-                                  {ld.steamMin > 0 && <div className="seg steam" style={{ flexGrow: ld.steamMin }} title="steam" />}
-                                  {ld.bakeMin - ld.steamMin > 0 && <div className="seg vent" style={{ flexGrow: ld.bakeMin - ld.steamMin }} title="dry (steam released)" />}
-                                </div>
-                                <div className="lo-times">
-                                  <span>in <b>{fmtClock(bs + ld.startOff)}</b></span>
-                                  {ld.steamMin > 0 && ld.steamMin < ld.bakeMin && <span className="vent">release {fmtClock(bs + ld.ventOff)}</span>}
-                                  <span>out <b>{fmtClock(bs + ld.endOff)}</b></span>
+                        {(() => {
+                          const isToday = ds.date === todayISO();
+                          const bakeSpan = Math.max(ds.lastOut, 60);
+                          const nowOff = nowMin - bs;
+                          const nowX = LIVE_LABEL + Math.min(Math.max(nowOff, 0), bakeSpan) * LIVE_PX;
+                          const ticks = []; for (let tk = 0; tk <= bakeSpan + 30; tk += 30) ticks.push(tk);
+                          const rows = [];
+                          if (bakePlan.preheat > 0) rows.push({ tag: "Oven", sub: "preheat", blocks: [{ startOff: 0, min: bakePlan.preheat, name: "preheat", type: "pre" }] });
+                          ds.sched.forEach((ld) => {
+                            const blocks = [{ startOff: ld.startOff, min: Math.max(1, ld.ventOff - ld.startOff), name: "steam", type: "steam" }];
+                            if (ld.endOff > ld.ventOff) blocks.push({ startOff: ld.ventOff, min: ld.endOff - ld.ventOff, name: "dry", type: "dry" });
+                            rows.push({ tag: "#" + (ld.i + 1), sub: ld.label + " · " + ld.n + "×", blocks });
+                          });
+                          const rowH = LIVE_ROW, barH = 24, barTop = (rowH - barH) / 2;
+                          const innerH = LIVE_AXIS + rows.length * rowH;
+                          return (
+                            <div className="bl-bakegantt-wrap">
+                              <div className="lv-wrap bake" ref={(el) => { bakeRefs.current[ds.date] = el; }}>
+                                <div className="lv-inner" style={{ width: LIVE_LABEL + bakeSpan * LIVE_PX + 24, height: innerH }}>
+                                  <div className="lv-axis">
+                                    {ticks.map((tk) => <div className="lv-tick" key={tk} style={{ left: LIVE_LABEL + tk * LIVE_PX }}>{fmtClock(bs + tk)}</div>)}
+                                  </div>
+                                  {rows.map((row, ri) => (
+                                    <div className="lv-row" key={ri} style={{ height: rowH }}>
+                                      <div className="lv-label"><span className="b">{row.tag}</span><span className="s">{row.sub}</span></div>
+                                      {row.blocks.map((bl, i) => {
+                                        const w = bl.min * LIVE_PX;
+                                        const cx = LIVE_LABEL + (bl.startOff + bl.min / 2) * LIVE_PX;
+                                        const inside = w >= bl.name.length * 5.2 + 10;
+                                        return (
+                                          <React.Fragment key={i}>
+                                            <div className={"lv-bar " + bl.type} style={{ left: LIVE_LABEL + bl.startOff * LIVE_PX, width: Math.max(w, 2), top: barTop, height: barH }}>
+                                              {inside && <span className="lv-lab in">{bl.name}</span>}
+                                            </div>
+                                            {!inside && <span className="lv-lab above" style={{ left: cx, top: Math.max(1, barTop - 11) }}>{bl.name}</span>}
+                                          </React.Fragment>
+                                        );
+                                      })}
+                                    </div>
+                                  ))}
+                                  {isToday && (
+                                    <div className="lv-now" style={{ left: nowX, height: innerH }}>
+                                      <span className="lv-nowtag">{fmtClock(nowMin)}</span>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
-                            </div>
-                          </React.Fragment>
-                        ))}
-                      </div>
-                      {(() => {
-                        const isToday = ds.date === todayISO();
-                        const bakeSpan = Math.max(ds.lastOut, 60);
-                        const nowOff = nowMin - bs;
-                        const nowX = LIVE_LABEL + Math.min(Math.max(nowOff, 0), bakeSpan) * LIVE_PX;
-                        const ticks = []; for (let tk = 0; tk <= bakeSpan + 30; tk += 30) ticks.push(tk);
-                        const rows = [];
-                        if (bakePlan.preheat > 0) rows.push({ tag: "Oven", sub: "preheat", blocks: [{ startOff: 0, min: bakePlan.preheat, name: "preheat", type: "pre" }] });
-                        ds.sched.forEach((ld) => {
-                          const blocks = [{ startOff: ld.startOff, min: Math.max(1, ld.ventOff - ld.startOff), name: "steam", type: "steam" }];
-                          if (ld.endOff > ld.ventOff) blocks.push({ startOff: ld.ventOff, min: ld.endOff - ld.ventOff, name: "dry", type: "dry" });
-                          rows.push({ tag: "#" + (ld.i + 1), sub: ld.label + " · " + ld.n + "×", blocks });
-                        });
-                        const rowH = LIVE_ROW, barH = 24, barTop = (rowH - barH) / 2;
-                        const innerH = LIVE_AXIS + rows.length * rowH;
-                        return (
-                          <div className="bl-bakegantt-wrap">
-                            <div className="lv-wrap bake" ref={(el) => { bakeRefs.current[ds.date] = el; }}>
-                              <div className="lv-inner" style={{ width: LIVE_LABEL + bakeSpan * LIVE_PX + 24, height: innerH }}>
-                                <div className="lv-axis">
-                                  {ticks.map((tk) => <div className="lv-tick" key={tk} style={{ left: LIVE_LABEL + tk * LIVE_PX }}>{fmtClock(bs + tk)}</div>)}
-                                </div>
-                                {rows.map((row, ri) => (
-                                  <div className="lv-row" key={ri} style={{ height: rowH }}>
-                                    <div className="lv-label"><span className="b">{row.tag}</span><span className="s">{row.sub}</span></div>
-                                    {row.blocks.map((bl, i) => {
-                                      const w = bl.min * LIVE_PX;
-                                      const cx = LIVE_LABEL + (bl.startOff + bl.min / 2) * LIVE_PX;
-                                      const inside = w >= bl.name.length * 5.2 + 10;
-                                      return (
-                                        <React.Fragment key={i}>
-                                          <div className={"lv-bar " + bl.type} style={{ left: LIVE_LABEL + bl.startOff * LIVE_PX, width: Math.max(w, 2), top: barTop, height: barH }}>
-                                            {inside && <span className="lv-lab in">{bl.name}</span>}
-                                          </div>
-                                          {!inside && <span className="lv-lab above" style={{ left: cx, top: Math.max(1, barTop - 11) }}>{bl.name}</span>}
-                                        </React.Fragment>
-                                      );
-                                    })}
-                                  </div>
-                                ))}
-                                {isToday && (
-                                  <div className="lv-now" style={{ left: nowX, height: innerH }}>
-                                    <span className="lv-nowtag">{fmtClock(nowMin)}</span>
-                                  </div>
-                                )}
+                              <div className="bl-bakegantt-foot">
+                                {isToday ? <button className="bl-anchor ghost" onClick={() => centerBake(ds.date, bs)}>Jump to now</button> : <span className="bg-foot-note">Scheduled for {ds.date}</span>}
+                                <div className="bgleg"><span className="bgk pre">preheat</span><span className="bgk steam">steam</span><span className="bgk dry">dry</span></div>
                               </div>
                             </div>
-                            <div className="bl-bakegantt-foot">
-                              {isToday ? <button className="bl-anchor ghost" onClick={() => centerBake(ds.date, bs)}>Jump to now</button> : <span className="bg-foot-note">Scheduled for {ds.date}</span>}
-                              <div className="bgleg"><span className="bgk pre">preheat</span><span className="bgk steam">steam</span><span className="bgk dry">dry</span></div>
-                            </div>
-                          </div>
-                        );
-                      })()}
-                    </>)}
-                  </div>
-                );
-              })}
-            </div>
+                          );
+                        })()}
+                      </>)}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="bl-note">Bake sessions are set on each recipe card in <b>Plan</b>: a date per session, loaves split across them (first session is the remainder). The Bake tab groups everything by date — if two recipes share a date, their loads are sequenced together on one oven that day. Oven-on time is set here per date. Loads pool recipes that bake identically (same temp, time, and steam) and fill up to your loaves-per-load capacity; recipes with different bake settings stay in separate loads.</div>
+          </div>
           )}
-          <div className="bl-note">Bake sessions are set on each recipe card in <b>Plan</b>: a date per session, loaves split across them (first session is the remainder). The Bake tab groups everything by date — if two recipes share a date, their loads are sequenced together on one oven that day. Oven-on time is set here per date. Loads pool recipes that bake identically (same temp, time, and steam) and fill up to your loaves-per-load capacity; recipes with different bake settings stay in separate loads.</div>
         </div>
       )}
 
@@ -5512,6 +5720,23 @@ function AppInner() {
       const ctx = mixHelpContext({ b, i, total: plan.list.length, t, params, groupOf, showTemp, waterTemp: mixWaterTemp, startMin, base: schedule[i] ? schedule[i].base : 0, nowClock: fmtClock(nowMin), runName: dayName, runDate: dayDate, tempUnit, starterName: starter.name, ambientTemp, starterTemp, lev, done: doneBatches.includes(i), active: activeBatch === i });
       return <MixHelpPanel key={key} title={"B" + (i + 1) + " · " + t.name} ctx={ctx} messages={helpChats[key] || []} onMessages={(ms) => setHelpChats((h) => ({ ...h, [key]: ms.slice(-HELP_MAX_MSGS) }))} onClose={() => setHelpOpen(null)} />;
     })()}
+    {orderSheetOpen && (
+      <div className="label-print-overlay" data-k="bakesheet">
+        <div className="label-print-ui">
+          <div className="lpu-title">Bake schedule<small>Letter, landscape · {orderSched.days.length} page{orderSched.days.length === 1 ? "" : "s"}</small></div>
+          <div className="lpu-spacer" />
+          <button className="lpu-print" data-f="bakeSheetPrint" onClick={() => window.print()}>Print / Save PDF</button>
+          <button className="lpu-close" data-f="bakeSheetClose" onClick={() => setOrderSheetOpen(false)} aria-label="Close">×</button>
+        </div>
+        <div className="label-stage"><div className="label-sheets">
+          {orderSched.days.map((d) => (
+            <div className="label-sheet ob-page" key={d.day || "x"} style={{ width: "11in", minHeight: "8.5in", boxSizing: "border-box", padding: "0.6in" }}>
+              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} />
+            </div>
+          ))}
+        </div></div>
+      </div>
+    )}
     {mixSheetOpen && (() => {
       const total = (plan.list || []).length;
       const all = (plan.list || []).map((b, i) => mixSheetData({ b, i, total, t: types[b.ti], params, groupOf, showTemp, waterTemp: mixWaterTemp, mixDay: dayDate }));
