@@ -1036,7 +1036,7 @@ const DAYS_KEY = "bakelab-days-v1";
 const LASTLOC_KEY = "bakelab-lastloc-v1"; // per-DEVICE (localStorage): where this device was last, so a home-screen launch reopens there
 const TAB_KEYS = ["plan", "orders", "prep", "levain", "build", "fold", "bake", "timers", "costs"];
 const HOME_TAB_KEYS = ["today", "bakedays", "shop", "recipes", "pantry", "equipment", "starter", "prefs"];
-const LIB_KEYS = ["recipes", "equipment", "starter", "pantry"];
+const LIB_KEYS = ["recipes", "equipment", "starter", "pantry", "customers"];
 // A sliding segmented control: the dark thumb glides to the chosen segment.
 function SlideTabs({ options, value, onChange, dataK }) {
   const n = options.length, idx = Math.max(0, options.findIndex((o) => o.key === value));
@@ -1059,6 +1059,7 @@ const GEAR_ICON = <svg width="24" height="24" viewBox="-4 -4 32 32" fill="none" 
 // Optional modules. Everything in this list is OFF until switched on in Preferences; the data behind a module is kept either way.
 const MODULES = [
   { key: "orders", label: "Orders", desc: "Customer orders by bread, delivery day and time. Totals feed the run and the oven bake schedule." },
+  { key: "ordersheet", label: "Fetch orders from a sheet", desc: "A button on the Orders tab that reads the week's orders from a published Google Sheet. Needs the Orders module.", needs: "orders" },
   { key: "pantry", label: "Pantry", desc: "Ingredient list with prices and stock on hand, plus the stock check on Prep & Shop." },
   { key: "fold", label: "Bulk/Shape", desc: "Fold and shaping schedule for each batch." },
   { key: "bake", label: "Bake", desc: "Oven loads, bake times and bake settings." },
@@ -1066,8 +1067,8 @@ const MODULES = [
   { key: "costs", label: "Costs", desc: "Cost per loaf and run margins. Needs the Pantry module for prices.", needs: "pantry" },
 ];
 const SHOP_SKIP = /^(water|levain|tap water)$/i;
-const DEFAULT_MODULES = { orders: true, pantry: false, fold: false, bake: false, timers: false, costs: false };
-const cleanModules = (m) => { const o = { ...DEFAULT_MODULES }; if (m && typeof m === "object") MODULES.forEach((x) => { if (typeof m[x.key] === "boolean") o[x.key] = m[x.key]; }); if (!o.pantry) o.costs = false; return o; };
+const DEFAULT_MODULES = { orders: true, ordersheet: false, pantry: false, fold: false, bake: false, timers: false, costs: false };
+const cleanModules = (m) => { const o = { ...DEFAULT_MODULES }; if (m && typeof m === "object") MODULES.forEach((x) => { if (typeof m[x.key] === "boolean") o[x.key] = m[x.key]; }); if (!o.pantry) o.costs = false; if (!o.orders) o.ordersheet = false; return o; };
 
 
 // ---- Food Safety: one log per calendar day, kept on Today. Temperatures are stored in °C. ----
@@ -1293,6 +1294,34 @@ function StartersOverview({ primary, patchPrimary, onFedPrimary, flourOps, extra
         </div>
       ))}
       <button className="bl-add st-add" data-f="stAdd" onClick={addX}>+ Add starter</button>
+    </div>
+  );
+}
+function CustomersTab({ customers, setCustomers }) {
+  const [askDel, setAskDel] = useState(null), [openDays, setOpenDays] = useState({});
+  const patch = (id, p) => setCustomers((cs) => cs.map((c) => (c.id === id ? { ...c, ...p } : c)));
+  const setDayTime = (c, d, v) => { const t = { ...(c.times || {}) }; if (v) t[d] = v; else delete t[d]; patch(c.id, { times: t }); };
+  const add = () => setCustomers((cs) => [...cs, { id: "cu" + Math.random().toString(36).slice(2, 9), name: "", sheet: "", time: "", times: {} }]);
+  return (
+    <div className="cu" data-k="customers">
+      <p className="pf2-note">Customers you deliver to. The Orders tab picks from this list, and fills in the delivery time for you. Orders keep the name they were entered with, so renaming a customer here doesn't change orders already in a run.</p>
+      <div className="cu-list">
+        {customers.map((c) => { const n = Object.keys(c.times || {}).length; return (
+          <div className="cu-card" key={c.id} data-k="custcard">
+            <div className="cu-top">
+              <div className="bl-field"><label>Customer</label><input data-f="custName" value={c.name} onChange={(e) => patch(c.id, { name: e.target.value })} placeholder="e.g. BRG" /></div>
+              <div className="bl-field"><label>Usual delivery time</label><input data-f="custTime" type="time" value={c.time} onChange={(e) => patch(c.id, { time: e.target.value })} /></div>
+              <div className="bl-field"><label>Name in the order sheet</label><input data-f="custSheet" value={c.sheet} onChange={(e) => patch(c.id, { sheet: e.target.value })} placeholder="e.g. Bridgeland" /></div>
+              {askDel === c.id
+                ? <button className="cu-del on" data-f="custDelOk" onClick={() => { setCustomers((cs) => cs.filter((x) => x.id !== c.id)); setAskDel(null); }}>Delete</button>
+                : <button className="cu-del" data-f="custDel" aria-label={"Remove " + (c.name || "customer")} onClick={() => setAskDel(c.id)}>×</button>}
+            </div>
+            <button className="cu-more" data-f="custDays" aria-expanded={!!openDays[c.id]} onClick={() => setOpenDays((o) => ({ ...o, [c.id]: !o[c.id] }))}>{openDays[c.id] ? "Hide" : "Different time on certain days"}{!openDays[c.id] && n ? " (" + n + ")" : ""}</button>
+            {openDays[c.id] && <div className="cu-days">{CUST_DAYS.map((d) => <div className="bl-field" key={d}><label>{d}</label><input data-f={"custTime-" + d} type="time" value={(c.times && c.times[d]) || ""} onChange={(e) => setDayTime(c, d, e.target.value)} /></div>)}</div>}
+          </div>); })}
+      </div>
+      {customers.length === 0 && <p className="ord-note" data-k="custempty">No customers yet.</p>}
+      <button className="bl-add" data-f="custAdd" onClick={add}>+ Add customer</button>
     </div>
   );
 }
@@ -1776,7 +1805,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-07 z29"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-08 z35"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -1811,6 +1840,64 @@ const fmtDur = (min) => { const t = Math.round(+min || 0); if (t < 60) return `$
 // ---- Orders: customers order breads for a delivery day and time; the tally feeds the run and the oven schedule is worked out from them ----
 const slotKeyOf = (sl, i) => (sl && (sl.coreRecipeId || (sl.draft && sl.draft.id))) || "slot" + i;
 const hmToMin = (v) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(v || "")); return m ? Math.min(23, +m[1]) * 60 + Math.min(59, +m[2]) : null; };
+// ---- Fetch orders from a published Google Sheet (CSV). Read on a button press only, never in the background. ----
+const parseCsv = (text) => {
+  const rows = []; let row = [], cell = "", q = false;
+  const s = String(text || "").replace(/^\uFEFF/, "");
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === ",") { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && s[i + 1] === "\n") i++; row.push(cell); cell = ""; rows.push(row); row = []; }
+    else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+};
+const DAY_NUM = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 }, DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+// One row per store; columns like "Sat Country Blonde", "Sun Rotating 2 (Savoury)". Totals rows (no store name) and Total / Notes / Buffer columns are ignored.
+const parseWholesaleSheet = (text) => {
+  const rows = parseCsv(text), hdrRe = /^(sun|mon|tue|wed|thu|fri|sat)[a-z]*\s+(.+)$/i;
+  let hi = -1, storeCol = -1, cols = [];
+  for (let r = 0; r < Math.min(rows.length, 12) && hi < 0; r++) {
+    const sc = rows[r].findIndex((c) => /store|account|customer/i.test(c || ""));
+    const dc = []; rows[r].forEach((c, i) => { const m = hdrRe.exec(String(c || "").trim()); if (m && !/total|notes?|buffer/i.test(m[2])) dc.push({ col: i, day: DAY_NAMES[DAY_NUM[m[1].slice(0, 3).toLowerCase()]], label: m[2].trim() }); });
+    if (sc >= 0 && dc.length) { hi = r; storeCol = sc; cols = dc; }
+  }
+  if (hi < 0) return { ok: false, lines: [], labels: [], stores: [] };
+  const lines = [];
+  rows.slice(hi + 1).forEach((row) => {
+    const store = String(row[storeCol] || "").trim(); if (!store || /total/i.test(store)) return;
+    cols.forEach((c) => { const n = parseInt(String(row[c.col] || "").replace(/[^\d]/g, ""), 10); if (n > 0) lines.push({ store, day: c.day, label: c.label, qty: n }); });
+  });
+  const uniq = (a) => a.filter((x, i) => a.indexOf(x) === i);
+  return { ok: true, lines, labels: uniq(lines.map((l) => l.label)), stores: uniq(lines.map((l) => l.store)) };
+};
+const normBread = (x) => String(x || "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+const matchBread = (label, breads) => { const l = normBread(label); if (!l) return null; return breads.find((b) => normBread(b.name) === l) || breads.find((b) => { const a = normBread(b.name); return a && (a.indexOf(l) >= 0 || l.indexOf(a) >= 0); }) || null; };
+const dateForDay = (abbr, fromISO) => { const want = DAY_NUM[String(abbr).slice(0, 3).toLowerCase()]; const have = new Date(fromISO + "T12:00:00").getDay(); return addDaysISO(fromISO, (want - have + 7) % 7); };
+const REC_SORTS = [["alpha", "Alphabetical"], ["newest", "Newest to oldest"], ["oldest", "Oldest to newest"], ["lastrun", "Newest run"]];
+const recCreatedMs = (r) => { const lg = r && Array.isArray(r.log) ? r.log : []; const c = lg.find((e) => e && e.kind === "created") || lg[lg.length - 1]; const t = Date.parse((c && c.at) || (r && r.updatedAt) || ""); return isNaN(t) ? null : t; };
+// items: [{ r, remix }] in list order (newest-first within each kind). runDates: recipe id -> latest run date (ISO).
+const sortRecipeItems = (items, mode, runDates) => {
+  const a = items.map((x, i) => ({ ...x, i, ms: recCreatedMs(x.r), run: (runDates && runDates[x.r.id]) || "" }));
+  const nm = (x) => String(x.r.name || "").toLowerCase();
+  const byNew = (x, y) => (x.ms != null && y.ms != null ? y.ms - x.ms : x.ms != null ? -1 : y.ms != null ? 1 : x.remix === y.remix ? x.i - y.i : (x.remix ? 1 : -1));
+  const cmp = { alpha: (x, y) => nm(x).localeCompare(nm(y), undefined, { numeric: true, sensitivity: "base" }) || x.i - y.i, newest: byNew, oldest: (x, y) => -byNew(x, y), lastrun: (x, y) => (x.run && y.run ? (y.run.localeCompare(x.run) || nm(x).localeCompare(nm(y))) : x.run ? -1 : y.run ? 1 : nm(x).localeCompare(nm(y))) }[mode] || byNew;
+  return a.sort(cmp).map(({ r, remix }) => ({ r, remix }));
+};
+const CUST_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const findCust = (list, name) => { const n = String(name || "").trim().toLowerCase(); if (!n) return null; return (list || []).find((c) => String(c.name || "").trim().toLowerCase() === n) || (list || []).find((c) => String(c.sheet || "").split(",").some((a) => a.trim().toLowerCase() === n)) || null; };
+const custTime = (c, iso) => { if (!c) return ""; try { const d = DAY_NAMES[new Date(iso + "T12:00:00").getDay()]; return (c.times && c.times[d]) || c.time || ""; } catch (e) { return c.time || ""; } };
+// Accepts the published CSV link as it is, and turns an ordinary sheet link or a "publish to web" page link into the CSV one.
+const normSheetUrl = (u) => {
+  u = String(u || "").trim();
+  if (/\/pubhtml/.test(u)) { u = u.replace("/pubhtml", "/pub"); return /output=/.test(u) ? u.replace(/output=[a-z]+/, "output=csv") : u + (u.indexOf("?") >= 0 ? "&" : "?") + "output=csv"; }
+  const m = /\/spreadsheets\/d\/([^/]+)\/(?:edit|view)/.exec(u);
+  if (m && !/\/pub|export/.test(u)) { const g = /gid=(\d+)/.exec(u); return "https://docs.google.com/spreadsheets/d/" + m[1] + "/export?format=csv" + (g ? "&gid=" + g[1] : ""); }
+  return u;
+};
 const orderTally = (orders) => { const t = {}; (orders || []).forEach((o) => { const q = Math.max(0, Math.floor(+o.qty || 0)); if (o.bread && q > 0) t[o.bread] = (t[o.bread] || 0) + q; }); return t; };
 // Oven loads for each delivery day. Orders are taken earliest delivery first and loaves are poured into loads in that order, mixing breads freely, so each load
 // is full (the oven's loaves per load) except the last, and one customer's bread is all baked before the next customer's. A load that mixes breads bakes for the longest time. The clock then runs BACKWARDS from "final bake out by": the last load comes out at that time, each earlier load
@@ -2050,9 +2137,9 @@ function AppInner() {
   const starterPickPatch = (id) => { const x = extraStarters.find((e) => e.id === id); return x ? { levSeedName: x.name, levSeedHyd: +x.hyd || "" } : { levSeedName: "", levSeedHyd: "" }; };
   const markFedToday = () => setStarter((s) => ({ ...s, lastFed: todayISO() }));
   const [homeTab, setHomeTab] = useState("bakedays");
-  const lastLib = useRef("recipes"), prevHome = useRef("bakedays");
+  const lastLib = useRef("recipes"), prevHome = useRef("bakedays"), editorStash = useRef(false);
   const isLibTab = LIB_KEYS.indexOf(homeTab) !== -1 || homeTab === "prefs";
-  const libOrder = ["recipes", "equipment", "starter", "pantry"];
+  const libOrder = ["recipes", "equipment", "starter", "pantry", "customers"];
   const slideDir = libOrder.indexOf(homeTab) !== -1 && libOrder.indexOf(prevHome.current) !== -1 && libOrder.indexOf(homeTab) < libOrder.indexOf(prevHome.current) ? " l" : "";
   useEffect(() => { if (LIB_KEYS.indexOf(homeTab) !== -1) lastLib.current = homeTab; prevHome.current = homeTab; }, [homeTab]);
   const [builderView, setBuilderView] = useState("list"); // "list" | "edit"
@@ -2103,6 +2190,8 @@ function AppInner() {
   const [tempUnit, setTempUnit] = useState("F");
   const [feedMode, setFeedMode] = useState("auto");
   const [levComb, setLevComb] = useState({});
+  const [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
+  const [orderSheet, setOrderSheet] = useState({ url: "", stores: {}, rot: {} }), [ordFetch, setOrdFetch] = useState({ busy: false, err: "", prev: null });
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
@@ -2251,7 +2340,7 @@ function AppInner() {
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
-    setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || "") })) : []); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
+    setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || ""), ...(o.src === "sheet" ? { src: "sheet" } : {}) })) : []); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
     setPrepFilter("all"); setPrepShow("all");
@@ -2281,12 +2370,22 @@ function AppInner() {
     setHelpChats(d.helpChats && typeof d.helpChats === "object" ? d.helpChats : {}); setHelpOpen(null);
     setCalcInputs(d.calcInputs && typeof d.calcInputs === "object" ? d.calcInputs : null);
   };
-  const openDay = (id) => { const e = days.find((x) => x.id === id); if (!e) return; loadDayVars(e.day || {}); setDayName(e.name || "Untitled"); setDayDate(e.date || todayISO()); setCurrentDayId(id); setTab("plan"); setActiveBatch(null); setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
+  const openDay = (id) => { const e = days.find((x) => x.id === id); if (!e) return; loadDayVars(e.day || {}); setDayName(e.name || "Untitled"); setDayDate(e.date || todayISO()); setCurrentDayId(id); setTab("plan"); setActiveBatch(null); editorStash.current = false; setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const newDay = () => { const e = newDayEntry("New run", defaultDay()); setDays((ds) => { const nd = [e, ...ds]; persist(DAYS_KEY, nd); return nd; }); loadDayVars(e.day); setDayName(e.name); setDayDate(e.date); setCurrentDayId(e.id); setTab("plan"); setActiveBatch(null); setDoneBatches([]); setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const dupDay = (id) => setDays((ds) => { const src = ds.find((d) => d.id === id); if (!src) return ds; const copy = { ...src, id: uid(), name: (src.name || "Run") + " (copy)", updatedAt: Date.now(), complete: false, day: (() => { const dd = JSON.parse(JSON.stringify(src.day || defaultDay())); dd.costLock = null; dd.deduction = null; dd.soldLoaves = {}; return dd; })() }; const nd = [copy, ...ds]; persist(DAYS_KEY, nd); return nd; });
   const delDay = (id) => { setDays((ds) => { const nd = ds.filter((d) => d.id !== id); persist(DAYS_KEY, nd); return nd; }); if (currentDayId === id) { setCurrentDayId(null); setView("home"); } };
   const toggleComplete = (id) => setDays((ds) => { const nd = ds.map((d) => d.id === id ? { ...d, complete: !d.complete, updatedAt: Date.now() } : d); persist(DAYS_KEY, nd); return nd; });
-  const backHome = () => { setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
+  const backHome = () => { editorStash.current = false; setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
+  // The rail remembers where you were: leave an open run (or a recipe being edited) for another destination and the Plan / Library button takes you straight back to it.
+  const railGo = (k) => {
+    if (k === "plan") {
+      if (view === "home" && editorStash.current && currentDayId && days.some((d) => d.id === currentDayId)) { editorStash.current = false; setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); return; }
+      editorStash.current = false; goHomeTab("bakedays"); return;
+    }
+    if (view === "editor") editorStash.current = true;
+    if (k === "library") { if (dest !== "library") { setHomeTab(lastLib.current); setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); } else goHomeTab(lastLib.current); return; }
+    goHomeTab(k);
+  };
   const goHomeTab = (key) => { setHomeTab(key); if (key === "recipes") setBuilderView("list"); setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const stages = useMemo(() => buildStages(params), [params]);
   const cycleMin = useMemo(() => stages.reduce((s, x) => s + x.min, 0), [stages]);
@@ -2354,6 +2453,9 @@ function AppInner() {
             else if (Array.isArray(gc.library) && gc.library.every((x) => Array.isArray(x.flours))) setCoreRecipes(gc.library); // migrate
             if (Array.isArray(gc.remixes)) setRemixes(gc.remixes);
             if (gc.starter && typeof gc.starter === "object") setStarter({ ...DEFAULT_STARTER, ...gc.starter });
+            if (REC_SORTS.some((x) => x[0] === gc.recSort)) setRecSort(gc.recSort);
+            if (Array.isArray(gc.customers)) setCustomers(gc.customers.filter((c) => c && typeof c === "object" && c.id).map((c) => ({ id: String(c.id), name: String(c.name || ""), sheet: String(c.sheet || ""), time: String(c.time || ""), times: c.times && typeof c.times === "object" ? c.times : {} })));
+            if (gc.orderSheet && typeof gc.orderSheet === "object") setOrderSheet({ url: String(gc.orderSheet.url || ""), stores: gc.orderSheet.stores && typeof gc.orderSheet.stores === "object" ? gc.orderSheet.stores : {}, rot: gc.orderSheet.rot && typeof gc.orderSheet.rot === "object" ? gc.orderSheet.rot : {} });
             if (Array.isArray(gc.extraStarters)) setExtraStarters(gc.extraStarters.filter((x) => x && typeof x === "object" && x.id));
             if (Array.isArray(gc.inocCal) && gc.inocCal.length === 2) setInocCal(gc.inocCal);
             else if (typeof gc.inocDoubleHrs === "number") setInocCal([{ inoc: 10, hrs: 5 }, { inoc: 5, hrs: 5 + gc.inocDoubleHrs }]);
@@ -2414,11 +2516,12 @@ function AppInner() {
   }, []);
   // persist shared globals
   useEffect(() => { if (loaded && +starter.mHyd > 0 && +starter.refHyd !== +starter.mHyd) setStarter((s) => ({ ...s, refHyd: +s.mHyd })); }, [loaded, starter.mHyd, starter.refHyd]);
-  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, loaded]);
+  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, loaded]);
   // a hidden module can never be the place the app opens on (a saved location, or a module switched off while open)
   useEffect(() => {
     if (!loaded) return;
     if (homeTab === "pantry" && !modules.pantry) setHomeTab("recipes");
+    if (homeTab === "customers" && !modules.orders) setHomeTab("recipes");
     if (["orders", "fold", "bake", "timers", "costs"].indexOf(tab) !== -1 && !modules[tab] && !(tab === "bake" && modules.orders)) setTab("plan");
   }, [loaded, modules, homeTab, tab]);
   // autosave the open day's snapshot
@@ -2652,6 +2755,31 @@ function AppInner() {
     const next = typeof fn === "function" ? fn(orders) : fn, was = orderTally(orders), now = orderTally(next);
     setOrders(next);
     setSlots((ss) => ss.map((sl, i) => { const k = slotKeyOf(sl, i); if (k in now) return sl.loaves === now[k] ? sl : { ...sl, loaves: now[k] }; if (k in was) return sl.loaves === 0 ? sl : { ...sl, loaves: 0 }; return sl; }));
+  };
+  // ---- fetch the week's orders from the published sheet (button only) ----
+  const fetchOrderSheet = async () => {
+    const url = normSheetUrl(orderSheet.url); if (!url) return;
+    setOrdFetch({ busy: true, err: "", prev: null });
+    try {
+      let text = null, lastErr = "";
+      try { const r = await fetch(url, { cache: "no-store" }); if (!r.ok) throw new Error("Google answered " + r.status); text = await r.text(); }
+      catch (e1) { lastErr = String((e1 && e1.message) || e1); try { const r2 = await fetch("/api/sheet-csv?url=" + encodeURIComponent(url)); if (!r2.ok) throw new Error("relay " + r2.status); text = await r2.text(); } catch (e2) { throw new Error("Could not read the sheet (" + lastErr + "). Check the link is published to the web as CSV."); } }
+      if (/^\s*</.test(text)) throw new Error("That link gives a web page, not CSV. In Google Sheets use File > Share > Publish to web, choose the orders tab and CSV.");
+      const parsed = parseWholesaleSheet(text);
+      if (!parsed.ok) throw new Error("I could not find a store column and day + bread columns (like \u201cSat Country Blonde\u201d) in that sheet.");
+      if (!parsed.lines.length) throw new Error("The sheet has no orders in it yet.");
+      const breadsNow = slots.map((sl, i) => ({ key: slotKeyOf(sl, i), name: (types[i] && types[i].name) || "Bread" }));
+      const map = {}; parsed.labels.forEach((lab) => { const hit = matchBread(lab, breadsNow); const remembered = orderSheet.rot[lab]; map[lab] = hit ? hit.key : (breadsNow.some((b) => b.key === remembered) ? remembered : ""); });
+      const stores = {}; parsed.stores.forEach((st) => { const sv = orderSheet.stores[st] || {}, cu = findCust(customers, st), times = { ...(sv.times || {}) }; parsed.lines.filter((l) => l.store === st).forEach((l) => { if (!times[l.day] && cu) times[l.day] = custTime(cu, dateForDay(l.day, dayDate)); }); stores[st] = { name: cu ? cu.name : (sv.name || st), times }; });
+      setOrdFetch({ busy: false, err: "", prev: { parsed, map, stores } });
+    } catch (e) { setOrdFetch({ busy: false, err: String((e && e.message) || e), prev: null }); }
+  };
+  const importOrderSheet = () => {
+    const pv = ordFetch.prev; if (!pv) return;
+    const made = pv.parsed.lines.filter((l) => pv.map[l.label]).map((l) => { const st = pv.stores[l.store] || { name: l.store, times: {} }; return { id: uid(), customer: (st.name || l.store).trim(), bread: pv.map[l.label], qty: l.qty, day: dateForDay(l.day, dayDate), time: (st.times && st.times[l.day]) || "", src: "sheet" }; });
+    commitOrders((os) => [...os.filter((o) => o.src !== "sheet"), ...made]);
+    setOrderSheet((c) => ({ ...c, stores: { ...c.stores, ...pv.stores }, rot: { ...c.rot, ...Object.fromEntries(Object.entries(pv.map).filter(([lab, k]) => k && !matchBread(lab, slots.map((sl, i) => ({ key: slotKeyOf(sl, i), name: (types[i] && types[i].name) || "Bread" })))) ) } }));
+    setOrdFetch({ busy: false, err: "", prev: null });
   };
   // ---- bake schedule: groups per-recipe sessions by date, one oven sequential ----
   const bakePlan = useMemo(() => {
@@ -2977,7 +3105,8 @@ function AppInner() {
     setPantry((ps) => (pantryFind(ps, n) ? ps : [...ps, blankPantryItem(n, guessGroup(n) || (kind === "flour" ? "flour" : kind === "liquid" ? "wet" : ""))]));
   };
   const patchEdit = (patch) => setEditingDraft((d) => d ? { ...d, ...patch } : d);
-  const [recQuery, setRecQuery] = useState("");
+  const [recQuery, setRecQuery] = useState(""), [sortOpen, setSortOpen] = useState(false);
+  const recRunDates = useMemo(() => { const m = {}; (days || []).forEach((d) => { const when = d.date || (d.updatedAt ? new Date(d.updatedAt).toISOString().slice(0, 10) : ""); (Array.isArray(d.day && d.day.slots) ? d.day.slots : []).forEach((sl) => { [sl.coreRecipeId, sl.draft && sl.draft.id].filter(Boolean).forEach((id) => { if (when && (!m[id] || when > m[id])) m[id] = when; }); }); }); return m; }, [days]);
   const openRuns = days.filter((d) => !d.complete).sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0)));
   const openRunId = openRuns.length ? openRuns[0].id : null;
   const openRunRecipeIds = new Set(openRuns.flatMap((d) => ((d.day && d.day.slots) || []).map((s) => s.coreRecipeId).filter(Boolean)));
@@ -3736,6 +3865,12 @@ function AppInner() {
         .lpu-close{flex:none;border:none;background:rgba(245,239,227,.12);color:var(--tint);border-radius:8px;width:36px;height:36px;font-size:19px;line-height:1;cursor:pointer;}
         .label-print-hint{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:12px;color:#d8c4a8;background:#2f1c0f;padding:9px 18px;line-height:1.45;}
         .label-print-hint b{color:var(--tint);}
+        .ord-sheet{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end;margin-bottom:14px;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-sheet .bl-field{margin:0;min-width:0;} .ord-sheet input{width:100%;box-sizing:border-box;} .ord-sheet label small{font-weight:500;color:var(--ink2);margin-left:4px;} .ord-fetch{flex:none;padding:0 24px;} .ord-fetch[disabled]{opacity:.4;cursor:default;} .ord-err{grid-column:1/-1;margin:0;font-size:14px;color:var(--alert);font-weight:600;} .ord-src{grid-column:1/-1;margin:0;} .ord-tag{margin-left:8px;padding:2px 8px;border-radius:999px;background:var(--paper2);font-size:12px;font-weight:600;color:var(--ink2);}
+        @media (max-width:700px){.ord-sheet{grid-template-columns:1fr;}}
+        .ord-prev{align-items:flex-start;overflow:auto;padding:24px 12px;} .ord-prevcard.bl-modal{max-width:640px;width:100%;max-height:none;} .ord-map{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;margin-bottom:8px;font-size:15px;} .ord-map select{width:100%;box-sizing:border-box;} .ord-store{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;padding:10px;border-radius:12px;background:var(--paper);} .ord-store .bl-field{flex:1 1 140px;margin:0;min-width:0;} .ord-store input{width:100%;box-sizing:border-box;} .ord-import[disabled]{opacity:.4;}
+        .cu-list{display:flex;flex-direction:column;gap:12px;margin-bottom:14px;} .cu-card{background:var(--cream);border:var(--bw1,1px) solid var(--line);border-radius:14px;padding:14px 16px;} .cu-top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:12px;align-items:end;} .cu-top .bl-field{margin:0;min-width:0;} .cu-top input{width:100%;box-sizing:border-box;} .cu-del{height:42px;min-width:42px;padding:0 12px;border:var(--bw1,1px) solid var(--line);border-radius:10px;background:transparent;color:var(--ink2);font-size:18px;cursor:pointer;} .cu-del.on{background:var(--alert);color:#fff;border-color:var(--alert);font-size:14px;font-weight:700;} .cu-more{margin-top:10px;background:none;border:none;padding:4px 0;color:var(--crust2);font-weight:600;font-size:14px;cursor:pointer;text-decoration:underline;} .cu-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:8px;} .cu-days .bl-field{margin:0;} .cu-days input{width:100%;box-sizing:border-box;}
+        @media (max-width:700px){.cu-top{grid-template-columns:1fr 1fr;} .cu-del{grid-column:2;justify-self:end;}}
+        .rc-sort{display:inline-flex;align-items:center;gap:8px;flex:none;font-size:14px;color:var(--ink2);} .rc-sort select{height:42px;padding:0 10px;border:var(--bw1,1px) solid var(--line);border-radius:10px;background:var(--cream);color:var(--ink);font-family:var(--f-body);font-size:14px;font-weight:600;max-width:170px;}
         .ord-tobake{margin-bottom:16px;} .ord-panel h3{margin:0 0 6px;} .ord-note{margin:0 0 12px;font-size:14px;line-height:1.45;color:var(--ink2);} .ord-rows{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;}
         .ord-row{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(150px,1.3fr) 90px 170px 160px 52px;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-row .bl-field{margin:0;min-width:0;} .ord-row input,.ord-row select{width:100%;box-sizing:border-box;}
         .ord-x{height:52px;border:1px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink2);font-size:22px;cursor:pointer;}
@@ -4119,7 +4254,7 @@ function AppInner() {
           .mx-donebar{position:static;background:none;padding:14px 0 0;} .mx-donebar .bl-donebtn{width:auto;padding:0 28px;}
         }
         .rc-wrap{display:block;} .rc-wrap .rc-pane{display:none;} .rc-wrap.rc-editing .rc-list{display:none;} .rc-wrap.rc-editing .rc-pane{display:block;} .rc-wrap .rc-empty{display:none;}
-        .rc-dupbtn{flex:none;width:44px;height:44px;margin-left:auto;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;} .rc-dupbtn:hover{background:var(--paper2);border-color:var(--ink2);} .rc-dupbtn + .rc-chev{margin-left:2px;} .rc-selrow{display:flex;justify-content:flex-end;margin:-4px 0 8px;} .rc-selbtn{height:40px;padding:0 14px;border:1.5px solid var(--ink2);border-radius:12px;background:transparent;color:var(--ink);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-selbtn.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink);} .rc-chk{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--ink2);background:var(--white);display:flex;align-items:center;justify-content:center;font:800 18px system-ui;color:var(--on-ink);} .rc-chk.on{background:var(--ink);border-color:var(--ink);} .bl-recipe-card .rc-chk{margin-right:2px;} .rc-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;bottom:0;padding:12px 0 6px;background:linear-gradient(to top,var(--paper) 75%,transparent);z-index:5;} .rc-seln{font:700 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);margin-right:auto;} .rc-selact{height:48px;padding:0 16px;border:1.5px solid var(--ink);border-radius:14px;background:var(--cream);color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-seldel{height:48px;padding:0 18px;border:none;border-radius:14px;background:var(--alert);color:#fff;font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-seldel:disabled{opacity:.4;cursor:default;} .rc-delist{margin:0 0 10px;padding-left:20px;font-size:16px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere;} .rc-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;} .rc-top .rc-search{flex:1 1 150px;min-width:0;margin-bottom:0;} .rc-top .rc-ai{flex:1 0 100%;} .rc-search{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border:1.5px solid var(--ink);border-radius:14px;background:var(--white);color:var(--ink2);margin-bottom:12px;} .rc-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);height:48px;}
+        .rc-dupbtn{flex:none;width:44px;height:44px;margin-left:auto;border:1.5px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer;padding:0;} .rc-dupbtn:hover{background:var(--paper2);border-color:var(--ink2);} .rc-dupbtn + .rc-chev{margin-left:2px;} .rc-selrow{display:flex;justify-content:space-between;align-items:center;margin:-4px 0 8px;} .rc-sortwrap{position:relative;} .rc-sortbtn{width:40px;height:40px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:var(--bw,1.5px) solid var(--ink2);border-radius:calc(12px*var(--rk,1));background:transparent;color:var(--ink);cursor:pointer;} .rc-sortbtn.on{background:var(--paper2);} .rc-sortscrim{position:fixed;inset:0;z-index:40;background:transparent;border:none;padding:0;cursor:default;} .rc-sortmenu{position:absolute;left:0;top:calc(100% + 6px);z-index:41;min-width:210px;padding:6px;background:var(--cream);border:var(--bw1,1px) solid var(--line);border-radius:14px;box-shadow:0 12px 32px -8px rgba(26,15,7,.28);display:flex;flex-direction:column;} .rc-sortmenu button{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;border:none;border-radius:10px;background:transparent;color:var(--ink);font:600 15px var(--f-body);text-align:left;cursor:pointer;} .rc-sortmenu button:hover{background:var(--paper2);} .rc-sortmenu button.on{background:var(--paper2);} .rc-sortck{width:16px;color:var(--crust);font-weight:700;} .rc-selbtn{height:40px;padding:0 14px;border:1.5px solid var(--ink2);border-radius:12px;background:transparent;color:var(--ink);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-selbtn.on{background:var(--ink);color:var(--on-ink);border-color:var(--ink);} .rc-chk{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--ink2);background:var(--white);display:flex;align-items:center;justify-content:center;font:800 18px system-ui;color:var(--on-ink);} .rc-chk.on{background:var(--ink);border-color:var(--ink);} .bl-recipe-card .rc-chk{margin-right:2px;} .rc-selbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;bottom:0;padding:12px 0 6px;background:linear-gradient(to top,var(--paper) 75%,transparent);z-index:5;} .rc-seln{font:700 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);margin-right:auto;} .rc-selact{height:48px;padding:0 16px;border:1.5px solid var(--ink);border-radius:14px;background:var(--cream);color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-seldel{height:48px;padding:0 18px;border:none;border-radius:14px;background:var(--alert);color:#fff;font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-seldel:disabled{opacity:.4;cursor:default;} .rc-delist{margin:0 0 10px;padding-left:20px;font-size:16px;line-height:1.5;color:var(--ink);overflow-wrap:anywhere;} .rc-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;} .rc-top .rc-search{flex:1 1 150px;min-width:0;margin-bottom:0;} .rc-top .rc-ai{flex:1 0 100%;} .rc-search{display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border:1.5px solid var(--ink);border-radius:14px;background:var(--white);color:var(--ink2);margin-bottom:12px;} .rc-search input{flex:1;min-width:0;border:none;outline:none;background:transparent;font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);height:48px;}
         .rc-wrap .rc-rows{display:flex;flex-direction:column;gap:10px;} .rc-wrap .rc-rows > *{flex:none;}
         .rc-wrap .bl-recipe-card{display:flex;align-items:center;gap:10px;min-height:68px;padding:12px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);box-shadow:none;overflow:visible;}
         .rc-wrap .bl-recipe-card:hover{box-shadow:none;border-color:var(--crust);} .rc-wrap .bl-recipe-card.sel,.rc-wrap .bl-recipe-card.inrun{border:2px solid var(--crust);padding:11px 15px;}
@@ -4234,11 +4369,11 @@ function AppInner() {
         .bl-dnav .dn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;}
         .bl-dnav .dn.on{color:var(--crust);font-weight:700;}
         @media (min-width:900px){
-          .bl-root{padding-left:262px;padding-bottom:40px;}
-          .bl-dnav{top:0;bottom:0;right:auto;width:240px;height:auto;flex-direction:column;justify-content:flex-start;border-top:none;border-right:1px solid var(--line);padding:24px 16px;gap:6px;box-sizing:border-box;}
+          .bl-root{padding-left:217px;padding-bottom:40px;}
+          .bl-dnav{top:0;bottom:0;right:auto;width:195px;height:auto;flex-direction:column;justify-content:flex-start;border-top:none;border-right:1px solid var(--line);padding:24px 16px;gap:6px;box-sizing:border-box;}
           .bl-dnav .dn-brand{display:block;margin:0 0 18px 6px;} .bl-dnav .dn-logo-w{display:block;width:150px;height:auto;} .bl-dnav .dn-logo-b{display:none;width:44px;height:44px;} .bl-root.dark .bl-dnav .dn-brand img{filter:invert(1);} .bl-root.nav-c .bl-dnav .dn-logo-w{display:none;} .bl-root.nav-c .bl-dnav .dn-logo-b{display:block;margin:0 auto;}
           .bl-dnav .dn-spacer{display:block;flex:1;}
-          .bl-dnav .dn,.bl-dnav .dn-pref{display:flex;flex:none;flex-direction:row;justify-content:flex-start;gap:12px;height:52px;padding:0 14px;border-radius:12px;font-size:16px;}
+          .bl-dnav .dn,.bl-dnav .dn-pref{display:flex;flex:none;flex-direction:row;justify-content:flex-start;gap:12px;height:52px;padding:0 0 0 22px;border-radius:12px;font-size:16px;} .bl-dnav .dn svg,.bl-dnav .dn-pref svg{flex:none;} .bl-dnav .dn-l{white-space:nowrap;}
           .bl-dnav .dn-pref{border:none;background:transparent;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);align-items:center;cursor:pointer;}
           .bl-dnav .dn.on,.bl-dnav .dn-pref.on{background:var(--paper2);color:var(--ink);} .bl-dnav .dn:not(.on):hover,.bl-dnav .dn-pref:not(.on):hover{background:rgba(235,217,192,.5);color:var(--ink);} .bl-root.dark .bl-dnav .dn:not(.on):hover,.bl-root.dark .bl-dnav .dn-pref:not(.on):hover{background:color-mix(in srgb,var(--paper2) 50%,transparent);}
           .bl-gear{display:none;}
@@ -4294,10 +4429,10 @@ function AppInner() {
           <div className="bl-home-hd">
             <div className="bl-dest-hd">
               <div><p className="eb">{homeTab === "prefs" ? "SETTINGS" : ({ today: "TODAY", bakedays: "RUNS", shop: "FROM YOUR RUNS" }[homeTab] || "LIBRARY")}</p>
-                <h1>{{ today: "Today", bakedays: "Plan", shop: "Shop", prefs: "Preferences", recipes: "Recipes", equipment: "Equipment", starter: "Starters", pantry: "Pantry" }[homeTab] || "Library"}</h1></div>
+                <h1>{{ today: "Today", bakedays: "Plan", shop: "Shop", prefs: "Preferences", recipes: "Recipes", equipment: "Equipment", starter: "Starters", pantry: "Pantry", customers: "Customers" }[homeTab] || "Library"}</h1></div>
               {isLibTab && <button className={"bl-gear" + (homeTab === "prefs" ? " on" : "")} data-f="home-prefs" aria-label="Preferences" onClick={() => setHomeTab(homeTab === "prefs" ? lastLib.current : "prefs")}>{GEAR_ICON}</button>}
             </div>
-            {LIB_KEYS.indexOf(homeTab) !== -1 && <SlideTabs dataK="libtabs" value={homeTab} onChange={(k) => { setHomeTab(k); if (k === "recipes") setBuilderView("list"); }} options={[{ key: "recipes", label: "Recipes", f: "home-recipes" }, { key: "equipment", label: "Equipment", f: "home-equipment" }, { key: "starter", label: "Starters", f: "home-starter" }].concat(modules.pantry ? [{ key: "pantry", label: "Pantry", f: "home-pantry" }] : [])} />}
+            {LIB_KEYS.indexOf(homeTab) !== -1 && <SlideTabs dataK="libtabs" value={homeTab} onChange={(k) => { setHomeTab(k); if (k === "recipes") setBuilderView("list"); }} options={[{ key: "recipes", label: "Recipes", f: "home-recipes" }, { key: "equipment", label: "Equipment", f: "home-equipment" }, { key: "starter", label: "Starters", f: "home-starter" }].concat(modules.pantry ? [{ key: "pantry", label: "Pantry", f: "home-pantry" }] : []).concat(modules.orders ? [{ key: "customers", label: "Customers", f: "home-customers" }] : [])} />}
           </div>
 
           {homeTab === "today" && (
@@ -4370,10 +4505,14 @@ function AppInner() {
           {homeTab === "recipes" && (<div className={"bl-slidepanel rc-wrap" + slideDir + (builderView === "edit" && editingDraft ? " rc-editing" : "")} data-k="recipes2">
             <div className="rc-list" data-k="reclist">
               <div className="rc-top"><label className="rc-search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-f="rec-search" type="search" placeholder="Search recipes" aria-label="Search recipes" value={recQuery} onChange={(e) => setRecQuery(e.target.value)} /></label><button className="rc-new" data-f="new-recipe" onClick={openNewCore}>New recipe</button>{aiOn && <button className="rc-ai" data-f="ask-ai" onClick={openNewCore}>Ask AI</button>}</div>
-              {(coreRecipes.length + remixes.length) > 1 && <div className="rc-selrow"><button className={"rc-selbtn" + (selMode ? " on" : "")} data-f="sel-toggle" aria-pressed={selMode} onClick={() => (selMode ? exitSel() : setSelMode(true))}>{selMode ? "Done selecting" : "Select"}</button></div>}
+              {(coreRecipes.length + remixes.length) > 1 && <div className="rc-selrow"><div className="rc-sortwrap">
+                <button className={"rc-sortbtn" + (sortOpen ? " on" : "")} data-f="rec-sort" aria-label={"Sort recipes: " + (REC_SORTS.find((x) => x[0] === recSort) || REC_SORTS[1])[1]} title="Sort" aria-haspopup="menu" aria-expanded={sortOpen} onClick={() => setSortOpen((o) => !o)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h6" /></svg></button>
+                {sortOpen && <><button className="rc-sortscrim" data-k="sortscrim" aria-label="Close sort menu" tabIndex={-1} onClick={() => setSortOpen(false)} />
+                <div className="rc-sortmenu" role="menu" data-k="sortmenu" onKeyDown={(e) => { if (e.key === "Escape") setSortOpen(false); }}>{REC_SORTS.map(([k, l]) => <button key={k} role="menuitemradio" aria-checked={recSort === k} className={recSort === k ? "on" : ""} data-f={"sort-" + k} onClick={() => { setRecSort(k); setSortOpen(false); }}><span className="rc-sortck">{recSort === k ? "✓" : ""}</span>{l}</button>)}</div></>}
+              </div><button className={"rc-selbtn" + (selMode ? " on" : "")} data-f="sel-toggle" aria-pressed={selMode} onClick={() => (selMode ? exitSel() : setSelMode(true))}>{selMode ? "Done selecting" : "Select"}</button></div>}
               <div className="rc-rows">
                 {coreRecipes.length === 0 && remixes.length === 0 && <div className="bl-emptytab">No recipes yet. Create your first.</div>}
-                {[...coreRecipes.map((r) => ({ r, remix: false })), ...remixes.map((r) => ({ r, remix: true }))].filter((x) => !recQuery.trim() || normName(x.r.name).includes(normName(recQuery))).map(({ r, remix }) => {
+                {sortRecipeItems([...coreRecipes.map((r) => ({ r, remix: false })), ...remixes.map((r) => ({ r, remix: true }))].filter((x) => !recQuery.trim() || normName(x.r.name).includes(normName(recQuery))), recSort, recRunDates).map(({ r, remix }) => {
                   const inRun = openRunRecipeIds.has(r.id), sel = builderView === "edit" && editingDraft && editingRecipeId === r.id;
                   const fl = (r.flours || []).slice(1).sort((a, b) => (+b.pct || 0) - (+a.pct || 0))[0];
                   return (
@@ -4586,6 +4725,7 @@ function AppInner() {
 
           {homeTab === "equipment" && <div className={"bl-slidepanel" + slideDir}><EquipmentTab equipment={equipment} setEquipment={setEquipment} /></div>}
           {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
+          {homeTab === "customers" && modules.orders && <div className={"bl-slidepanel" + slideDir}><CustomersTab customers={customers} setCustomers={setCustomers} /></div>}
           {homeTab === "pantry" && modules.pantry && <div className={"bl-slidepanel" + slideDir}><PantryTab pantry={pantry} setPantry={setPantry} costSettings={costSettings} setCostSettings={setCostSettings} coreRecipes={coreRecipes} /></div>}
           {homeTab === "starter" && (() => {
             const nextDue = addDaysISO(starter.lastFed || todayISO(), Math.max(1, +starter.mIntervalDays || 7));
@@ -4964,6 +5104,7 @@ function AppInner() {
       {tab === "orders" && modules.orders && (() => {
         const breads = slots.map((sl, i) => ({ key: slotKeyOf(sl, i), name: (types[i] && types[i].name) || "Bread" }));
         const tally = orderTally(orders), custs = Array.from(new Set(orders.map((o) => (o.customer || "").trim()).filter(Boolean)));
+        const [ordTyped, setOrdTyped] = [orderTyped, setOrderTyped];
         const upd = (id, patch) => commitOrders((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
         const addOrder = () => commitOrders((os) => { const last = os[os.length - 1]; return [...os, { id: uid(), customer: last ? last.customer : "", bread: last && breads.some((b) => b.key === last.bread) ? last.bread : (breads[0] ? breads[0].key : ""), qty: 0, day: last ? last.day : addDaysISO(dayDate, 1), time: last ? last.time : "" }]; });
         const totalLoaves = Object.values(tally).reduce((a, n) => a + n, 0);
@@ -4973,15 +5114,28 @@ function AppInner() {
             <h3>Orders</h3>
             {breads.length === 0 ? <p className="ord-note">Add breads to the run on Plan first, then enter the orders here.</p> : (
               <React.Fragment>
+                {modules.ordersheet && <div className="ord-sheet" data-k="ordersheet">
+                  <div className="bl-field"><label>Order sheet link <small>published Google Sheet, CSV</small></label><input data-f="ordSheetUrl" value={orderSheet.url} onChange={(e) => setOrderSheet((c) => ({ ...c, url: e.target.value }))} placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?output=csv" /></div>
+                  <button className="rc-save ord-fetch" data-f="ordFetch" disabled={!orderSheet.url.trim() || ordFetch.busy} onClick={fetchOrderSheet}>{ordFetch.busy ? "Fetching…" : "Fetch orders"}</button>
+                  {ordFetch.err && <p className="ord-err" data-k="orderr" role="alert">{ordFetch.err}</p>}
+                  {orders.some((o) => o.src === "sheet") && <p className="ord-note ord-src">Lines marked <b>sheet</b> came from the last fetch. Fetching again replaces those, and keeps the ones you typed.</p>}
+                </div>}
                 <p className="ord-note">One line per customer, bread and delivery time. The totals below become the loaf counts for this run.</p>
                 <datalist id="ord-custs">{custs.map((c) => <option key={c} value={c} />)}</datalist>
                 <div className="ord-rows" data-k="orderrows">
                   {orders.map((o) => (
                     <div className="ord-row" key={o.id} data-k="orderrow">
-                      <div className="bl-field ord-c"><label>Customer</label><input data-f="ordCust" list="ord-custs" value={o.customer} onChange={(e) => upd(o.id, { customer: e.target.value })} placeholder="Customer" /></div>
+                      <div className="bl-field ord-c"><label>Customer{o.src === "sheet" && <span className="ord-tag">sheet</span>}</label>{customers.length > 0 && !ordTyped[o.id] ? (
+                        <select data-f="ordCust" value={o.customer} onChange={(e) => { const v = e.target.value; if (v === "__other") { setOrdTyped((t) => ({ ...t, [o.id]: true })); return; } const c = findCust(customers, v); upd(o.id, { customer: v, ...(c && custTime(c, o.day) ? { time: custTime(c, o.day) } : {}) }); }}>
+                          {!o.customer && <option value="">Choose customer</option>}
+                          {customers.filter((c) => c.name.trim()).map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
+                          {o.customer && !customers.some((c) => c.name === o.customer) && <option value={o.customer}>{o.customer}</option>}
+                          <option value="__other">Other (type a name)…</option>
+                        </select>
+                      ) : (<input data-f="ordCust" list="ord-custs" value={o.customer} onChange={(e) => upd(o.id, { customer: e.target.value })} placeholder="Customer" />)}</div>
                       <div className="bl-field ord-b"><label>Bread</label><select data-f="ordBread" value={breads.some((b) => b.key === o.bread) ? o.bread : ""} onChange={(e) => upd(o.id, { bread: e.target.value })}>{!breads.some((b) => b.key === o.bread) && <option value="">Choose bread</option>}{breads.map((b) => <option key={b.key} value={b.key}>{b.name}</option>)}</select></div>
                       <div className="bl-field ord-q"><label>Loaves</label><input data-f="ordQty" type="number" inputMode="numeric" min="0" value={o.qty || ""} onChange={(e) => upd(o.id, { qty: Math.max(0, Math.floor(Number(e.target.value) || 0)) })} placeholder="0" /></div>
-                      <div className="bl-field ord-d"><label>Delivery day</label><input data-f="ordDay" type="date" value={o.day} onChange={(e) => upd(o.id, { day: e.target.value })} /></div>
+                      <div className="bl-field ord-d"><label>Delivery day</label><input data-f="ordDay" type="date" value={o.day} onChange={(e) => { const d = e.target.value, c = findCust(customers, o.customer); upd(o.id, { day: d, ...(c && custTime(c, d) && (!o.time || o.time === custTime(c, o.day)) ? { time: custTime(c, d) } : {}) }); }} /></div>
                       <div className="bl-field ord-t"><label>Delivery time</label><input data-f="ordTime" type="time" value={o.time} onChange={(e) => upd(o.id, { time: e.target.value })} /></div>
                       <button className="ord-x" data-f="ordDel" aria-label="Remove this order" onClick={() => commitOrders((os) => os.filter((x) => x.id !== o.id))}>×</button>
                     </div>
@@ -5702,11 +5856,11 @@ function AppInner() {
     <nav className="bl-dnav" data-k="destnav" aria-label="Main">
       <div className="dn-brand"><img className="dn-logo-w" src={LOGO_WORD} alt="BakeLab" width="150" height="44" /><img className="dn-logo-b" src={LOGO_BTN} alt="BakeLab" width="44" height="44" /></div>
       {[["today", "Today"], ["plan", "Plan"], ["shop", "Shop"], ["library", "Library"]].map(([k, l]) => (
-        <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => goHomeTab(k === "plan" ? "bakedays" : k === "library" ? lastLib.current : k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span></button>
+        <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => railGo(k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span></button>
       ))}
       <div className="dn-spacer" />
       <button className="dn-pref dn-theme" data-f="theme-toggle" data-tip={isDark ? "Light mode" : "Dark mode"} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={isDark} onClick={toggleTheme}>{isDark ? SUN_ICON : MOON_ICON}<span className="dn-l">{isDark ? "Light mode" : "Dark mode"}</span></button>
-      <button className={"dn-pref" + (view === "home" && homeTab === "prefs" ? " on" : "")} data-f="dest-prefs" data-tip="Preferences" aria-label="Preferences" onClick={() => goHomeTab("prefs")}>{GEAR_ICON}<span className="dn-l">Preferences</span></button>
+      <button className={"dn-pref" + (view === "home" && homeTab === "prefs" ? " on" : "")} data-f="dest-prefs" data-tip="Preferences" aria-label="Preferences" onClick={() => railGo("prefs")}>{GEAR_ICON}<span className="dn-l">Preferences</span></button>
       <button className="dn-pref dn-collapse" data-f="nav-collapse" data-tip={navCollapsed ? "Expand menu" : "Collapse menu"} aria-label={navCollapsed ? "Expand menu" : "Collapse menu"} aria-pressed={navCollapsed} onClick={toggleNav}>
         <svg width="24" height="24" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" strokeWidth="2.17" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path d={navCollapsed ? "M14 9l3 3-3 3" : "M17 9l-3 3 3 3"} /></svg><span className="dn-l">Collapse</span>
       </button>
@@ -5719,6 +5873,36 @@ function AppInner() {
       const lev = bd ? { feedAt: fmtClock(startMin + levainPlan.feedOff), peakBy: fmtClock(startMin + bd.peakOff), buildTime: fmtDur(Math.round(bd.retarded ? bd.baseAdjMin : bd.desired)), levainTemp: showTemp(bd.Tlev), buildWaterTemp: showTemp(bd.Twater), coldRetard: !!bd.retarded, buildSharedBy: bd.name, seedGrams: Math.round(bd.seedL), flourGrams: Math.round(bd.flourL), waterGrams: Math.round(bd.waterL), sugarGrams: Math.round(bd.sugarL || 0), totalLevainGrams: Math.round(bd.M + (bd.sugarL || 0)) } : null;
       const ctx = mixHelpContext({ b, i, total: plan.list.length, t, params, groupOf, showTemp, waterTemp: mixWaterTemp, startMin, base: schedule[i] ? schedule[i].base : 0, nowClock: fmtClock(nowMin), runName: dayName, runDate: dayDate, tempUnit, starterName: starter.name, ambientTemp, starterTemp, lev, done: doneBatches.includes(i), active: activeBatch === i });
       return <MixHelpPanel key={key} title={"B" + (i + 1) + " · " + t.name} ctx={ctx} messages={helpChats[key] || []} onMessages={(ms) => setHelpChats((h) => ({ ...h, [key]: ms.slice(-HELP_MAX_MSGS) }))} onClose={() => setHelpOpen(null)} />;
+    })()}
+    {ordFetch.prev && (() => {
+      const pv = ordFetch.prev, breadsNow = slots.map((sl, i) => ({ key: slotKeyOf(sl, i), name: (types[i] && types[i].name) || "Bread" }));
+      const use = pv.parsed.lines.filter((l) => pv.map[l.label]), skipped = pv.parsed.lines.length - use.length, tot = use.reduce((a, l) => a + l.qty, 0);
+      const setMap = (lab, k) => setOrdFetch((c) => ({ ...c, prev: { ...c.prev, map: { ...c.prev.map, [lab]: k } } }));
+      const setStore = (st, patch) => setOrdFetch((c) => ({ ...c, prev: { ...c.prev, stores: { ...c.prev.stores, [st]: { ...c.prev.stores[st], ...patch } } } }));
+      const prior = orders.filter((o) => o.src === "sheet").length;
+      return (
+        <div className="bl-modal-overlay ord-prev" data-k="orderpreview" role="dialog" aria-label="Orders from the sheet">
+          <div className="bl-modal bl-confirm ord-prevcard">
+            <h3>Orders from the sheet</h3>
+            <p className="ord-note">{pv.parsed.lines.length} lines · {pv.parsed.lines.reduce((a, l) => a + l.qty, 0)} loaves. Nothing changes until you press Import.</p>
+            <p className="eb bl-eb-sec">WHICH BREAD IS WHICH</p>
+            {pv.parsed.labels.map((lab) => (
+              <div className="ord-map" key={lab} data-k="ordmap"><span>{lab}</span><select data-f={"ordMap-" + lab} value={pv.map[lab] || ""} onChange={(e) => setMap(lab, e.target.value)}><option value="">Skip this one</option>{breadsNow.map((b) => <option key={b.key} value={b.key}>{b.name}</option>)}</select></div>
+            ))}
+            <p className="eb bl-eb-sec">CUSTOMERS AND DELIVERY TIMES</p>
+            {pv.parsed.stores.map((st) => { const days = Array.from(new Set(pv.parsed.lines.filter((l) => l.store === st).map((l) => l.day))); return (
+              <div className="ord-store" key={st} data-k="ordstore">
+                <div className="bl-field"><label>{st}</label><input data-f={"ordStoreName-" + st} value={pv.stores[st].name} onChange={(e) => setStore(st, { name: e.target.value })} aria-label={"Name to use for " + st} /></div>
+                {days.map((d) => <div className="bl-field" key={d}><label>{d} {fmtShortDay(dateForDay(d, dayDate))} delivery</label><input data-f={"ordStoreTime-" + st + "-" + d} type="time" value={pv.stores[st].times[d] || ""} onChange={(e) => setStore(st, { times: { ...pv.stores[st].times, [d]: e.target.value } })} /></div>)}
+              </div>); })}
+            <p className="ord-note" data-k="ordsummary">{tot} loaves in {use.length} order lines will be imported{skipped ? ", " + skipped + " skipped" : ""}. {prior ? "This replaces the " + prior + " line" + (prior === 1 ? "" : "s") + " from the last fetch; orders you typed yourself stay." : "Orders you typed yourself stay."}</p>
+            <div className="bl-confirm-acts">
+              <button className="bl-confirm-cancel" data-f="ordPrevCancel" onClick={() => setOrdFetch({ busy: false, err: "", prev: null })}>Cancel</button>
+              <button className="bl-confirm-del ord-import" data-f="ordImport" disabled={!use.length} onClick={importOrderSheet}>Import orders</button>
+            </div>
+          </div>
+        </div>
+      );
     })()}
     {orderSheetOpen && (
       <div className="label-print-overlay" data-k="bakesheet">
