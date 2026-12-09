@@ -655,7 +655,7 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp, mi
 const fmtClock12 = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "PM" : "AM"; h = h % 12; if (h === 0) h = 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
 const fmtBakeDay = (iso) => { try { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long" }); } catch (e) { return ""; } };
 // The printable bake chart for one delivery day: one row per oven load, one column per bread.
-function BakeChart({ d, types, fmtTemp, ovenName, overflowName }) {
+function BakeChart({ d, types, fmtTemp, ovenName, overflowName, overflowN }) {
   const ovl = d.overflow || [];
   const cols = d.breadTi, colTot = (ti) => d.loads.concat(ovl).reduce((a, l) => a + l.parts.filter((p) => p.ti === ti).reduce((x, p) => x + p.n, 0), 0);
   const title = (d.day ? fmtBakeDay(d.day) + " " : "") + "Bake Schedule";
@@ -678,7 +678,7 @@ function BakeChart({ d, types, fmtTemp, ovenName, overflowName }) {
           ))}
           {ovl.map((l) => (
             <tr key={"o" + l.i} data-k="bakeovf" className="ob-ovf">
-              <th className="l">{overflowName || "Dutch oven"} {l.i + 1}<small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
+              <th className="l">{overflowName || "Dutch oven"} {l.i + 1}<span className="ob-ovtag">Overflow</span><small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
               <td className="t">your timing</td>
               {cols.map((ti) => { const n = l.parts.filter((p) => p.ti === ti).reduce((a, p) => a + p.n, 0); return <td key={ti} className="n">{n || ""}</td>; })}
               <td className="n tot">{l.n}</td>
@@ -692,6 +692,7 @@ function BakeChart({ d, types, fmtTemp, ovenName, overflowName }) {
       </table>
       <p className="ob-deliv" data-k="deliveries"><b>Deliveries:</b> {d.customers.map((c) => c.name + " " + c.n + (c.tm != null ? " by " + fmtClock12(c.tm) : "")).join("  ·  ")}{ovenName ? "  ·  " + ovenName : ""}</p>
       {d.loads.filter((l) => l.temps.length > 1).map((l) => <p className="ob-warn" data-k="mixtemp" key={l.i}>Bake {l.i + 1} mixes breads baked at different temperatures ({l.temps.map((x) => fmtTemp(x)).join(" and ")}). It is set to the hottest and the longest time.</p>)}
+      {overflowName && !ovl.length && <p className="ob-note" data-k="ovfnone"><b>Overflow oven:</b> {overflowName}{overflowN > 0 ? " takes loads of " + overflowN + " or fewer, and none of today's loads are that small, so nothing moved." : " has no boule number set on the Equipment tab, so nothing moves to it."}</p>}
       {d.startsEarly && <p className="ob-warn" data-k="earlywarn">The oven would need to go on before midnight, the evening before. Move the final bake out later or split the orders over two days.</p>}
     </div>
   );
@@ -1921,7 +1922,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-09 z43"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-09 z45"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -4125,6 +4126,8 @@ function AppInner() {
         .ord-tally{margin-top:16px;} .ord-chips{display:flex;flex-wrap:wrap;gap:8px;} .ord-chip{padding:10px 14px;border-radius:999px;background:var(--paper2);font-size:16px;} .ord-chip b{font-size:18px;} .ord-chip.tot{background:var(--ink);color:var(--on-ink);}
         .ord-set{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:14px;} .ord-set .bl-field{margin:0;} .ord-set input{width:160px;box-sizing:border-box;} .ord-oven{flex:1 1 260px;margin:0;}
         .ob-chart{margin:0 0 18px;overflow-x:auto;} .ob-chart table{border-collapse:collapse;width:100%;font-size:16px;color:var(--ink);} .ob-chart th,.ob-chart td{border:1.5px solid var(--ink);padding:10px 12px;text-align:left;vertical-align:middle;background:var(--white);}
+        .ob-chart tr.ob-ovf th,.ob-chart tr.ob-ovf td{background:#FBD98F;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .ob-chart tr.ob-ovf th.l{border-left:6px solid #B5651D;} .ob-ovtag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:5px;background:#1F1A15;color:#FFFBF4;font:700 11px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;vertical-align:middle;}
+        .bl-ovf{margin:12px 0;padding:10px 12px;border:2px solid #B5651D;border-radius:12px;background:#FBD98F;display:flex;flex-direction:column;gap:8px;} .bl-ovf .bl-eb-sec{margin:0;color:#1F1A15;} .bl-ovf .bl-load{background:#FFF3D6;border-color:#B5651D;}
         .ob-chart .ob-title th{background:var(--paper2);font:700 22px 'Fraunces',serif;} .ob-chart .ob-title th span{font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart thead tr:not(.ob-title) th{background:var(--paper2);}
         .ob-chart .t,.ob-chart .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;} .ob-chart th.b{text-align:right;} .ob-chart th.l small{display:block;font:500 13px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart .tot{background:var(--paper);} .ob-chart tfoot th,.ob-chart tfoot td{background:var(--paper2);} .ob-chart .for{font-size:15px;}
         .ord-bakes{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;} .ord-bk{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:15px;padding:8px 12px;border-radius:10px;background:var(--paper);} .ord-bk.diff{background:var(--tint);border:1.5px solid #e9c47e;} .ord-bkd{font-size:14px;color:var(--crust2);} .ord-bkd button{height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--crust);background:var(--white);color:var(--crust2);font:600 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;margin-left:6px;}
@@ -5887,7 +5890,7 @@ function AppInner() {
             })()}
             {orderSched.days.length === 0 ? <p className="ord-note" data-k="nobake">Enter orders with a bread and a quantity to see the bake schedule.</p> : (
               <React.Fragment>
-                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} />)}
+                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} />)}
                 <button className="bl-sheet-done ord-print" data-f="orderPrint" onClick={() => setOrderSheetOpen(true)}>Print bake schedule</button>
               </React.Fragment>
             )}
@@ -5973,6 +5976,7 @@ function AppInner() {
                             </React.Fragment>
                           ))}
                         </div>
+                        {ovf && !(ds.overflow && ds.overflow.length) && <p className="ord-note" data-k="ovfnone">Overflow oven: {ovf.name}{overflowCap(ovf) > 0 ? " takes loads of " + overflowCap(ovf) + " or fewer. None of this day's loads are that small, so nothing moved." : " has no boule number set on the Equipment tab."}</p>}
                         {ds.overflow && ds.overflow.length > 0 && (
                           <div className="bl-ovf" data-k="ovfloads">
                             <p className="eb bl-eb-sec">{(ovf ? ovf.name : "Overflow oven").toUpperCase()} · YOUR TIMING</p>
@@ -6167,7 +6171,7 @@ function AppInner() {
         <div className="label-stage"><div className="label-sheets">
           {orderSched.days.map((d) => (
             <div className="label-sheet ob-page" key={d.day || "x"} style={{ width: "11in", minHeight: "8.5in", boxSizing: "border-box", padding: "0.6in" }}>
-              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} />
+              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} />
             </div>
           ))}
         </div></div>
