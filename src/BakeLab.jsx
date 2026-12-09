@@ -1144,7 +1144,7 @@ function FoodSafetyLog({ tempUnit, cToU, uToC, fridges }) {
     <div className="fs-card" data-k={"fs-" + grp} key={grp}>
       <div className="fs-hd"><b>{title}</b><span>{rule}</span></div>
       {cur[grp].length === 0 && <p className="fs-none" data-k={"fs-none-" + grp}>No refrigerators yet. Add them in Library, Equipment.</p>}
-      <div className="fs-grid">
+      <div className="fs-row"><div className="fs-grid">
         {cur[grp].map((r) => {
           const isT = r.kind === "temp";
           const rows = r.readings.length ? r.readings : [{ id: "__new", val: null, time: "", virtual: true }];
@@ -1175,7 +1175,8 @@ function FoodSafetyLog({ tempUnit, cToU, uToC, fridges }) {
             </div>
           );
         })}
-        {opts.plus && <button className="fs-plus" data-f={"fs-add-" + grp} aria-label={opts.plus} title={opts.plus} onClick={opts.onPlus}><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
+      </div>
+                {opts.plus && <button className="fs-plus" data-f={"fs-add-" + grp} aria-label={opts.plus} title={opts.plus} onClick={opts.onPlus}><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
       </div>
     </div>
   );
@@ -1910,7 +1911,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-09 z41"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-09 z42"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -4406,13 +4407,13 @@ function AppInner() {
         .fs-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;} .fs-meta em{font-style:normal;font-size:14px;color:var(--ink2);}
         .fs-tag{font-weight:700;font-size:14px;padding:2px 8px;border-radius:6px;} .fs-tag.ok{background:var(--good-bg);color:#1E4D38;} .fs-tag.bad{background:var(--alert-bg);color:#7C1D15;} .fs-tag.none{background:#F6EFE0;color:var(--ink2);}
         .fs-x{margin-left:auto;width:32px;height:32px;border:none;background:transparent;font-size:22px;color:var(--ink2);cursor:pointer;}
-        .fs-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-items:start;} .fs-none{margin:0;font-size:14px;color:var(--ink2);}
+        .fs-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px;align-items:stretch;flex:1;min-width:0;} .fs-row{display:flex;gap:10px;align-items:stretch;} .fs-none{margin:0;font-size:14px;color:var(--ink2);}
         .fs-top{display:flex;align-items:center;gap:6px;} .fs-name{font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);min-height:28px;display:flex;align-items:center;flex:1;} .fs-top .fs-lbl{flex:1;} .fs-top .fs-x{margin-left:0;}
-        .fs-rds{display:flex;flex-direction:column;gap:4px;} .fs-rd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;} .fs-rd .fs-t{font-style:normal;font-size:14px;color:var(--ink2);min-width:44px;font-variant-numeric:tabular-nums;}
-        .fs-rd input{width:76px;min-width:0;border:none;background:transparent;font:700 22px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0;min-height:36px;color:var(--ink);} .fs-u{font-size:14px;color:var(--ink2);}
-        .fs-x.sm{width:28px;height:28px;font-size:18px;margin-left:auto;}
-        .fs-addrd{margin-top:8px;align-self:flex-start;min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
-        .fs-plus{min-height:112px;border:1.5px dashed var(--ink2);border-radius:12px;background:transparent;color:var(--ink2);display:flex;align-items:center;justify-content:center;cursor:pointer;}
+        .fs-rds{display:flex;flex-direction:column;gap:4px;margin-bottom:8px;} .fs-rd{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;} .fs-rd .fs-tag{white-space:nowrap;flex:none;} .fs-rd .fs-u{flex:none;} .fs-rd .fs-t{font-style:normal;font-size:14px;color:var(--ink2);min-width:44px;font-variant-numeric:tabular-nums;}
+        .fs-rd input{flex:1 1 0;width:0;min-width:40px;border:none;background:transparent;font:700 22px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0;min-height:36px;color:var(--ink);} .fs-u{font-size:14px;color:var(--ink2);}
+        .fs-x.sm{width:28px;height:28px;font-size:18px;margin-left:0;flex:none;padding:0;}
+        .fs-addrd{margin-top:auto;align-self:flex-start;min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
+        .fs-plus{flex:0 0 72px;min-height:112px;border:1.5px dashed var(--ink2);border-radius:12px;background:transparent;color:var(--ink2);display:flex;align-items:center;justify-content:center;cursor:pointer;}
         @media (min-width:900px){ .bl-root .bl-tabs.bl-stepper{margin:0 -22px 22px;} .td-cols{flex-direction:row;align-items:flex-start;gap:28px;} .td-run{width:400px;flex:none;} }
 
         .bl-home-hd{border-bottom:none;padding-bottom:0;margin-bottom:8px;}
