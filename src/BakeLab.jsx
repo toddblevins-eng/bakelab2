@@ -655,39 +655,44 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp, mi
 const fmtClock12 = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "PM" : "AM"; h = h % 12; if (h === 0) h = 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
 const fmtBakeDay = (iso) => { try { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long" }); } catch (e) { return ""; } };
 // The printable bake chart for one delivery day: one row per oven load, one column per bread.
-function BakeChart({ d, types, fmtTemp, ovenName, overflowName, overflowN }) {
+function BakeChart({ d, types, fmtTemp, ovenName, overflowName, overflowN, done, onToggle }) {
   const ovl = d.overflow || [];
   const cols = d.breadTi, colTot = (ti) => d.loads.concat(ovl).reduce((a, l) => a + l.parts.filter((p) => p.ti === ti).reduce((x, p) => x + p.n, 0), 0);
   const title = (d.day ? fmtBakeDay(d.day) + " " : "") + "Bake Schedule";
+  const dk = (kind, i) => (d.day || "") + "|" + kind + i, isDone = (k) => !!(done && done[k]);
+  const nDone = d.loads.filter((l) => isDone(dk("m", l.i))).length + ovl.filter((l) => isDone(dk("o", l.i))).length;
+  const tick = (k, label) => <td className="ck"><button type="button" className={"ob-ck" + (isDone(k) ? " on" : "")} role="checkbox" aria-checked={isDone(k)} aria-label={label} data-f="bakeDone" onClick={() => onToggle && onToggle(k)}>{isDone(k) ? "✓" : ""}</button></td>;
   return (
     <div className="ob-chart" data-k="bakechart" data-day={d.day}>
       <table>
         <thead>
-          <tr className="ob-title"><th colSpan={cols.length + 4}>{title}{d.day ? <span> · {fmtShortDay(d.day)}</span> : null}</th></tr>
-          <tr><th className="l">Oven on at:</th><th className="t" data-k="ovenon">{d.ovenOn == null ? "–" : fmtClock12(d.ovenOn)}</th>{cols.map((ti) => <th key={ti} className="b">{types[ti].name}</th>)}<th className="b">Bake total</th><th className="l">For</th></tr>
+          <tr className="ob-title"><th colSpan={cols.length + 5}>{title}{d.day ? <span> · {fmtShortDay(d.day)}</span> : null}</th></tr>
+          <tr><th className="l">Oven on at:</th><th className="t" data-k="ovenon">{d.ovenOn == null ? "–" : fmtClock12(d.ovenOn)}</th>{cols.map((ti) => <th key={ti} className="b">{types[ti].name}</th>)}<th className="b">Bake total</th><th className="l">For</th><th className="b">Done</th></tr>
         </thead>
         <tbody>
           {d.loads.map((l) => (
-            <tr key={l.i} data-k="bakeload">
+            <tr key={l.i} data-k="bakeload" className={isDone(dk("m", l.i)) ? "ob-done" : ""}>
               <th className="l">Bake {l.i + 1}<small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
               <td className="t">{fmtClock12(l.start)}</td>
               {cols.map((ti) => { const n = l.parts.filter((p) => p.ti === ti).reduce((a, p) => a + p.n, 0); return <td key={ti} className="n">{n || ""}</td>; })}
               <td className="n tot">{l.n}</td>
               <td className="for">{l.parts.reduce((a, p) => { const x = a.find((c) => c.name === p.customer); if (x) x.n += p.n; else a.push({ name: p.customer, n: p.n }); return a; }, []).map((c) => c.name + " " + c.n).join(" · ")}</td>
+              {tick(dk("m", l.i), "Bake " + (l.i + 1) + " done")}
             </tr>
           ))}
           {ovl.map((l) => (
-            <tr key={"o" + l.i} data-k="bakeovf" className="ob-ovf">
+            <tr key={"o" + l.i} data-k="bakeovf" className={"ob-ovf" + (isDone(dk("o", l.i)) ? " ob-done" : "")}>
               <th className="l">{overflowName || "Dutch oven"} {l.i + 1}<span className="ob-ovtag">Overflow</span><small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
               <td className="t">your timing</td>
               {cols.map((ti) => { const n = l.parts.filter((p) => p.ti === ti).reduce((a, p) => a + p.n, 0); return <td key={ti} className="n">{n || ""}</td>; })}
               <td className="n tot">{l.n}</td>
               <td className="for">{l.parts.reduce((a, p) => { const x = a.find((c) => c.name === p.customer); if (x) x.n += p.n; else a.push({ name: p.customer, n: p.n }); return a; }, []).map((c) => c.name + " " + c.n).join(" · ")}</td>
+              {tick(dk("o", l.i), (overflowName || "Dutch oven") + " " + (l.i + 1) + " done")}
             </tr>
           ))}
         </tbody>
         <tfoot>
-          <tr><th className="l">Last bake out</th><td className="t" data-k="lastout">{d.lastOut == null ? "–" : fmtClock12(d.lastOut)}</td>{cols.map((ti) => <td key={ti} className="n">{colTot(ti)}</td>)}<td className="n tot">{d.total}</td><td className="for" /></tr>
+          <tr><th className="l">Last bake out</th><td className="t" data-k="lastout">{d.lastOut == null ? "–" : fmtClock12(d.lastOut)}</td>{cols.map((ti) => <td key={ti} className="n">{colTot(ti)}</td>)}<td className="n tot">{d.total}</td><td className="for" /><td className="n" data-k="bakedonecount">{nDone}/{d.loads.length + ovl.length}</td></tr>
         </tfoot>
       </table>
       <p className="ob-deliv" data-k="deliveries"><b>Deliveries:</b> {d.customers.map((c) => c.name + " " + c.n + (c.tm != null ? " by " + fmtClock12(c.tm) : "")).join("  ·  ")}{ovenName ? "  ·  " + ovenName : ""}</p>
@@ -1922,7 +1927,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-09 z45"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-09 z47"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2447,7 +2452,8 @@ function AppInner() {
   const chooseMsPer = (n) => { setMsPer(n); try { localStorage.setItem("bakelab-ms-per", String(n)); } catch (e) {} };
   const [mixAll, setMixAll] = useState(() => { try { return localStorage.getItem("bakelab-mix-all") === "1"; } catch (e) { return false; } });
   const toggleMixAll = () => setMixAll((v) => { const n = !v; try { localStorage.setItem("bakelab-mix-all", n ? "1" : "0"); } catch (e) {} return n; });
-  const [weighed, setWeighed] = useState({});
+  const [weighed, setWeighed] = useState({}), [bakeDone, setBakeDone] = useState({});
+  const toggleBake = (k) => setBakeDone((m) => { const n = { ...m }; if (n[k]) delete n[k]; else n[k] = true; return n; });
   const [doneBatches, setDoneBatches] = useState([]);
   const [calcOpen, setCalcOpen] = useState(false);
   const [mixWaterTemp, setMixWaterTemp] = useState(null); // internal °C, null = unset
@@ -2510,7 +2516,8 @@ function AppInner() {
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
     setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || ""), ...(o.src === "sheet" ? { src: "sheet" } : {}) })) : []);
     setRemTimes(d.remTimes && typeof d.remTimes === "object" ? d.remTimes : null);
-    setWeighed(d.weighed && typeof d.weighed === "object" && !Array.isArray(d.weighed) ? Object.fromEntries(Object.entries(d.weighed).filter(([, v]) => v === true)) : {}); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
+    setWeighed(d.weighed && typeof d.weighed === "object" && !Array.isArray(d.weighed) ? Object.fromEntries(Object.entries(d.weighed).filter(([, v]) => v === true)) : {});
+    setBakeDone(d.bakeDone && typeof d.bakeDone === "object" && !Array.isArray(d.bakeDone) ? Object.fromEntries(Object.entries(d.bakeDone).filter(([, v]) => v === true)) : {}); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
     setPrepFilter("all"); setPrepShow("all");
@@ -2732,9 +2739,9 @@ function AppInner() {
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed, bakeDone };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed, bakeDone, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -4126,8 +4133,9 @@ function AppInner() {
         .ord-tally{margin-top:16px;} .ord-chips{display:flex;flex-wrap:wrap;gap:8px;} .ord-chip{padding:10px 14px;border-radius:999px;background:var(--paper2);font-size:16px;} .ord-chip b{font-size:18px;} .ord-chip.tot{background:var(--ink);color:var(--on-ink);}
         .ord-set{display:flex;flex-wrap:wrap;align-items:flex-end;gap:14px;margin-bottom:14px;} .ord-set .bl-field{margin:0;} .ord-set input{width:160px;box-sizing:border-box;} .ord-oven{flex:1 1 260px;margin:0;}
         .ob-chart{margin:0 0 18px;overflow-x:auto;} .ob-chart table{border-collapse:collapse;width:100%;font-size:16px;color:var(--ink);} .ob-chart th,.ob-chart td{border:1.5px solid var(--ink);padding:10px 12px;text-align:left;vertical-align:middle;background:var(--white);}
+        .ob-chart td.ck{text-align:center;width:64px;padding:6px;} .ob-ck{width:40px;height:40px;border:2px solid var(--ink);border-radius:8px;background:#fff;font:700 24px 'Hanken Grotesk',system-ui,sans-serif;color:#fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;} .ob-ck.on{background:#1E4D38;border-color:#1E4D38;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .ob-chart tr.ob-done th,.ob-chart tr.ob-done td:not(.ck){color:var(--ink2);text-decoration:line-through;text-decoration-thickness:2px;}
         .ob-chart tr.ob-ovf th,.ob-chart tr.ob-ovf td{background:#FBD98F;-webkit-print-color-adjust:exact;print-color-adjust:exact;} .ob-chart tr.ob-ovf th.l{border-left:6px solid #B5651D;} .ob-ovtag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:5px;background:#1F1A15;color:#FFFBF4;font:700 11px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.06em;text-transform:uppercase;vertical-align:middle;}
-        .bl-ovf{margin:12px 0;padding:10px 12px;border:2px solid #B5651D;border-radius:12px;background:#FBD98F;display:flex;flex-direction:column;gap:8px;} .bl-ovf .bl-eb-sec{margin:0;color:#1F1A15;} .bl-ovf .bl-load{background:#FFF3D6;border-color:#B5651D;}
+        .bl-load.lo-done .lo-hd,.bl-load.lo-done .lo-times{text-decoration:line-through;text-decoration-thickness:2px;color:var(--ink2);} .bl-load.lo-done .lo-bar{opacity:.4;} .lo-ck{align-self:center;flex:none;margin-left:auto;order:3;} .bl-ovf{margin:12px 0;padding:10px 12px;border:2px solid #B5651D;border-radius:12px;background:#FBD98F;display:flex;flex-direction:column;gap:8px;} .bl-ovf .bl-eb-sec{margin:0;color:#1F1A15;} .bl-ovf .bl-load{background:#FFF3D6;border-color:#B5651D;}
         .ob-chart .ob-title th{background:var(--paper2);font:700 22px 'Fraunces',serif;} .ob-chart .ob-title th span{font:500 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart thead tr:not(.ob-title) th{background:var(--paper2);}
         .ob-chart .t,.ob-chart .n{text-align:right;font-variant-numeric:tabular-nums;font-weight:700;} .ob-chart th.b{text-align:right;} .ob-chart th.l small{display:block;font:500 13px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);} .ob-chart .tot{background:var(--paper);} .ob-chart tfoot th,.ob-chart tfoot td{background:var(--paper2);} .ob-chart .for{font-size:15px;}
         .ord-bakes{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;} .ord-bk{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;font-size:15px;padding:8px 12px;border-radius:10px;background:var(--paper);} .ord-bk.diff{background:var(--tint);border:1.5px solid #e9c47e;} .ord-bkd{font-size:14px;color:var(--crust2);} .ord-bkd button{height:44px;padding:0 14px;border-radius:10px;border:1.5px solid var(--crust);background:var(--white);color:var(--crust2);font:600 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;margin-left:6px;}
@@ -5890,7 +5898,7 @@ function AppInner() {
             })()}
             {orderSched.days.length === 0 ? <p className="ord-note" data-k="nobake">Enter orders with a bread and a quantity to see the bake schedule.</p> : (
               <React.Fragment>
-                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} />)}
+                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} done={bakeDone} onToggle={toggleBake} />)}
                 <button className="bl-sheet-done ord-print" data-f="orderPrint" onClick={() => setOrderSheetOpen(true)}>Print bake schedule</button>
               </React.Fragment>
             )}
@@ -5958,8 +5966,9 @@ function AppInner() {
                           {ds.sched.map((ld, idx) => (
                             <React.Fragment key={idx}>
                               {idx > 0 && bakePlan.recover > 0 && <div className="bl-recover">↻ recover {bakePlan.recover} min</div>}
-                              <div className="bl-load">
+                              <div className={"bl-load" + (bakeDone[ds.date + "|m" + ld.i] ? " lo-done" : "")}>
                                 <div className="lo-no">{ld.i + 1}</div>
+                                <button type="button" className={"ob-ck lo-ck" + (bakeDone[ds.date + "|m" + ld.i] ? " on" : "")} role="checkbox" aria-checked={!!bakeDone[ds.date + "|m" + ld.i]} aria-label={"Bake " + (ld.i + 1) + " done"} data-f="bakeDone" onClick={() => toggleBake(ds.date + "|m" + ld.i)}>{bakeDone[ds.date + "|m" + ld.i] ? "✓" : ""}</button>
                                 <div className="lo-body">
                                   <div className="lo-hd"><span className="lo-nm">{ld.label}</span><span className="lo-n">{ld.n} {ld.n === 1 ? "loaf" : "loaves"}{oven ? " · " + Math.round(ld.fill * 100) + "% full" : ""}</span><span className="lo-temp">{showTemp(ld.temp)}</span></div>
                                   <div className="lo-bar">
@@ -5981,8 +5990,9 @@ function AppInner() {
                           <div className="bl-ovf" data-k="ovfloads">
                             <p className="eb bl-eb-sec">{(ovf ? ovf.name : "Overflow oven").toUpperCase()} · YOUR TIMING</p>
                             {ds.overflow.map((ld) => (
-                              <div className="bl-load" key={"o" + ld.i} data-k="ovfload">
+                              <div className={"bl-load" + (bakeDone[ds.date + "|o" + ld.i] ? " lo-done" : "")} key={"o" + ld.i} data-k="ovfload">
                                 <div className="lo-no">D{ld.i + 1}</div>
+                                <button type="button" className={"ob-ck lo-ck" + (bakeDone[ds.date + "|o" + ld.i] ? " on" : "")} role="checkbox" aria-checked={!!bakeDone[ds.date + "|o" + ld.i]} aria-label={"Overflow load " + (ld.i + 1) + " done"} data-f="bakeDone" onClick={() => toggleBake(ds.date + "|o" + ld.i)}>{bakeDone[ds.date + "|o" + ld.i] ? "✓" : ""}</button>
                                 <div className="lo-body">
                                   <div className="lo-hd"><span className="lo-nm">{ld.label}</span><span className="lo-n">{ld.n} {ld.n === 1 ? "loaf" : "loaves"}</span><span className="lo-temp">{showTemp(ld.temp)}</span></div>
                                   <div className="lo-times"><span>{ld.bakeMin} min{ld.steamMin > 0 && ld.steamMin < ld.bakeMin ? " · lid on " + ld.steamMin + " min" : ""}</span></div>
@@ -6171,7 +6181,7 @@ function AppInner() {
         <div className="label-stage"><div className="label-sheets">
           {orderSched.days.map((d) => (
             <div className="label-sheet ob-page" key={d.day || "x"} style={{ width: "11in", minHeight: "8.5in", boxSizing: "border-box", padding: "0.6in" }}>
-              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} />
+              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} overflowN={overflowCap(ovf)} done={bakeDone} onToggle={toggleBake} />
             </div>
           ))}
         </div></div>
