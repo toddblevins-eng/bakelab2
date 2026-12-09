@@ -1090,7 +1090,7 @@ function FoodSafetyLog({ tempUnit, cToU, uToC }) {
   useEffect(() => { let on = true; (async () => { let v = {}; try { const r = typeof window !== "undefined" && window.storage ? await window.storage.get(FS2_KEY) : null; if (r && r.value) v = JSON.parse(r.value) || {}; } catch (e) {} if (on) setLog(v && typeof v === "object" ? v : {}); })(); return () => { on = false; }; }, []);
   if (!log) return null;
   const cur = fsNorm(log[today]);
-  const save = (fn) => setLog((L) => { const n = { ...L, [today]: fn(fsNorm((L || {})[today])) }; try { if (window.storage) window.storage.set(FS2_KEY, JSON.stringify(n)); } catch (e) {} return n; });
+  const save = (fn) => setLog((L) => { const n = { ...L, [today]: fn(fsNorm((L || {})[today])) }; try { if (window.storage) { const pr = window.storage.set(FS2_KEY, JSON.stringify(n)); Promise.resolve(pr).then(() => { try { window.dispatchEvent(new Event("bakelab-fs")); } catch (e) {} }); } } catch (e) {} return n; });
   const nowT = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
   const patch = (grp, id, p) => save((c) => ({ ...c, [grp]: c[grp].map((r) => (r.id === id ? { ...r, ...p } : r)) }));
   const setVal = (grp, r, raw) => { const empty = raw === "" || raw == null; const n = Number(raw); const isT = r.kind === "temp"; const v = empty || !isFinite(n) ? null : (isT ? uToC(n) : n); patch(grp, r.id, { val: v, time: v == null ? "" : (r.time || nowT()) }); };
@@ -1325,7 +1325,47 @@ function CustomersTab({ customers, setCustomers }) {
     </div>
   );
 }
-function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
+function RemindersPrefs({ remCfg, setRemCfg, remRules, askNotif }) {
+  const [open, setOpen] = useState(null);
+  const canNotif = typeof Notification !== "undefined";
+  const perm = canNotif ? Notification.permission : "unsupported";
+  // saved holds only what differs from the built-ins, plus custom reminders
+  const upd = (id, patch) => setRemCfg((c) => { const cur = mergeRemRules(c.saved).find((r) => r.id === id); if (!cur) return c; const next = { ...cur, ...patch }; const keep = (c.saved || []).filter((r) => r && r.id !== id); return { ...c, saved: [...keep, { id, custom: !!cur.custom, title: next.title, on: next.on, time: next.time, before: next.before, offset: next.offset, anchors: next.anchors, tab: next.tab }] }; });
+  const addCustom = () => { const id = "cx" + Math.random().toString(36).slice(2, 8); setRemCfg((c) => ({ ...c, saved: [...(c.saved || []), { id, custom: true, title: "New reminder", on: true, time: "09:00", before: 0, anchors: ["mix"], tab: "" }] })); setOpen(id); };
+  const delCustom = (id) => { setRemCfg((c) => ({ ...c, saved: (c.saved || []).filter((r) => r.id !== id) })); setOpen(null); };
+  const txt = (r) => r.kind === "clock" ? (r.anchors.length ? r.anchors.map((a) => (REM_ANCH.find((x) => x[0] === a) || [0, a])[1].toLowerCase()).join(", ") : "no days chosen") + (r.before ? ", " + r.before + (r.before === 1 ? " day" : " days") + " before" : "") + " at " + r.time : (REM_KIND_TXT[r.kind] || "") + (r.offset ? ", " + r.offset + " min earlier" : "");
+  return (
+    <div className="rm-prefs" data-k="remprefs">
+      <p className="eb bl-eb-sec">REMINDERS</p>
+      <p className="pf2-note">BakeLab works out what should be done or logged from each run's mix, bake and delivery dates. Due items show as badges on the left menu and on the run's tabs, and on the Today page.</p>
+      <div className="pf2-card">
+        <label className="pf2-row" data-k="rem-master"><span className="pf2-txt"><b>Reminders</b><small>Turn all reminders and badges on or off</small></span><input type="checkbox" className="pf2-sw" role="switch" data-f="rem-on" checked={!!remCfg.on} onChange={() => setRemCfg((c) => ({ ...c, on: !c.on }))} aria-label="Reminders" /></label>
+        <label className="pf2-row" data-k="rem-notify"><span className="pf2-txt"><b>Notifications</b><small>{perm === "unsupported" ? "This browser can't show notifications." : perm === "denied" ? "Blocked. Allow notifications for this site in your browser settings." : "A notification when something falls due, while BakeLab is open or running in the background on this device."}</small></span><input type="checkbox" className="pf2-sw" role="switch" data-f="rem-notify" checked={!!remCfg.notify && perm === "granted"} disabled={!remCfg.on || perm === "unsupported" || perm === "denied"} onChange={() => { if (remCfg.notify) setRemCfg((c) => ({ ...c, notify: false })); else askNotif(); }} aria-label="Notifications" /></label>
+      </div>
+      {remCfg.on && <div className="pf2-card rm-rules" data-k="remrules">
+        {remRules.map((r) => (
+          <div className={"rm-rule" + (r.on ? "" : " off")} key={r.id} data-k="remrule">
+            <div className="rm-rule-hd">
+              <div className="pf2-txt"><b>{r.title}</b><small>{txt(r)}</small></div>
+              <button className="rm-edit" data-f={"rem-edit-" + r.id} aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>{open === r.id ? "Done" : "Edit"}</button>
+              <input type="checkbox" className="pf2-sw" role="switch" data-f={"rem-on-" + r.id} checked={r.on} onChange={() => upd(r.id, { on: !r.on })} aria-label={r.title} />
+            </div>
+            {open === r.id && <div className="rm-rule-ed">
+              {r.custom && <div className="bl-field"><label>Reminder</label><input data-f={"rem-title-" + r.id} value={r.title} onChange={(e) => upd(r.id, { title: e.target.value })} /></div>}
+              {r.kind === "clock" ? <>
+                <div className="rm-anch" role="group" aria-label="Days">{REM_ANCH.map(([k, l]) => <button key={k} className={r.anchors.indexOf(k) >= 0 ? "on" : ""} aria-pressed={r.anchors.indexOf(k) >= 0} data-f={"rem-anc-" + r.id + "-" + k} onClick={() => upd(r.id, { anchors: r.anchors.indexOf(k) >= 0 ? r.anchors.filter((x) => x !== k) : [...r.anchors, k] })}>{l}</button>)}</div>
+                <div className="bl-field"><label>Days before</label><input data-f={"rem-before-" + r.id} type="number" min="0" max="14" value={r.before} onChange={(e) => upd(r.id, { before: Math.max(0, Math.min(14, parseInt(e.target.value, 10) || 0)) })} /></div>
+                <div className="bl-field"><label>At</label><input data-f={"rem-time-" + r.id} type="time" value={r.time} onChange={(e) => upd(r.id, { time: e.target.value || r.time })} /></div>
+              </> : <div className="bl-field"><label>Minutes earlier</label><input data-f={"rem-off-" + r.id} type="number" min="0" max="600" step="5" value={r.offset || 0} onChange={(e) => upd(r.id, { offset: Math.max(0, Math.min(600, parseInt(e.target.value, 10) || 0)) })} /></div>}
+              {r.custom && <button className="rm-del" data-f={"rem-del-" + r.id} onClick={() => delCustom(r.id)}>Delete reminder</button>}
+            </div>}
+          </div>))}
+        <button className="bl-add" data-f="rem-add" onClick={addCustom}>+ Add reminder</button>
+      </div>}
+    </div>
+  );
+}
+function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
   const toggle = (m) => setModules((cur) => cleanModules({ ...cur, [m.key]: !cur[m.key] }));
   const idx = tempUnit === "F" ? 0 : 1;
   return (
@@ -1344,6 +1384,7 @@ function PrefsTab({ modules, setModules, tempUnit, setTempUnit, onOpenStarters, 
             );
           })}
         </div>
+        <RemindersPrefs remCfg={remCfg} setRemCfg={setRemCfg} remRules={remRules} askNotif={askNotif} />
       </div>
       <div className="pf2-col pf2-side">
         <p className="eb bl-eb-sec">UNITS</p>
@@ -1805,7 +1846,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-08 z35"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-08 z38"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -1887,6 +1928,45 @@ const sortRecipeItems = (items, mode, runDates) => {
   const cmp = { alpha: (x, y) => nm(x).localeCompare(nm(y), undefined, { numeric: true, sensitivity: "base" }) || x.i - y.i, newest: byNew, oldest: (x, y) => -byNew(x, y), lastrun: (x, y) => (x.run && y.run ? (y.run.localeCompare(x.run) || nm(x).localeCompare(nm(y))) : x.run ? -1 : y.run ? 1 : nm(x).localeCompare(nm(y))) }[mode] || byNew;
   return a.sort(cmp).map(({ r, remix }) => ({ r, remix }));
 };
+// ---- Reminders: what should be logged or done, worked out from each run's dates and times ----
+const REM_ANCH = [["mix", "Mix day"], ["bake", "Bake day"], ["deliver", "Delivery day"]];
+const REM_DEFAULTS = [
+  { id: "fridge", title: "Log fridge temperatures", kind: "clock", on: true, anchors: ["mix", "bake", "deliver"], before: 0, time: "07:00", auto: "fridge", tab: "" },
+  { id: "sani", title: "Check sanitizer strength", kind: "clock", on: true, anchors: ["mix", "bake"], before: 0, time: "07:00", auto: "sani", tab: "" },
+  { id: "dish", title: "Log dishwasher temperature and sanitizer", kind: "clock", on: true, anchors: ["mix", "bake"], before: 0, time: "16:00", auto: "dish", tab: "" },
+  { id: "shop", title: "Order ingredients", kind: "clock", on: true, anchors: ["mix"], before: 2, time: "09:00", auto: "", tab: "prep" },
+  { id: "orders", title: "Check this week's orders", kind: "clock", on: true, anchors: ["mix"], before: 3, time: "09:00", auto: "", tab: "orders" },
+  { id: "levain", title: "Build the levain", kind: "levain", on: true, offset: 0, tab: "levain" },
+  { id: "mixstart", title: "Start mixing", kind: "mixstart", on: true, offset: 0, tab: "build" },
+  { id: "oven", title: "Turn the oven on", kind: "oven", on: true, offset: 0, tab: "bake" },
+  { id: "van", title: "Load the van", kind: "deliver", on: true, offset: 45, tab: "orders" },
+  { id: "labels", title: "Print bake sheet and labels", kind: "clock", on: true, anchors: ["bake"], before: 1, time: "17:00", auto: "", tab: "bake" },
+];
+const REM_KIND_TXT = { levain: "when the levain build starts", mixstart: "when the run's start time arrives", oven: "when the oven needs to be on", deliver: "before the first delivery of the day" };
+const mergeRemRules = (saved) => { const by = {}; (Array.isArray(saved) ? saved : []).forEach((r) => { if (r && typeof r === "object" && r.id) by[r.id] = r; }); const base = REM_DEFAULTS.map((d) => { const o = by[d.id] || {}; return { ...d, on: o.on === undefined ? d.on : !!o.on, time: /^\d{1,2}:\d{2}$/.test(o.time || "") ? o.time : d.time, before: Number.isFinite(+o.before) && o.before !== undefined ? Math.max(0, Math.min(14, +o.before)) : d.before, offset: Number.isFinite(+o.offset) && o.offset !== undefined ? Math.max(0, Math.min(600, +o.offset)) : d.offset, anchors: Array.isArray(o.anchors) ? o.anchors.filter((a) => REM_ANCH.some((x) => x[0] === a)) : d.anchors, builtin: true }; }); const custom = (Array.isArray(saved) ? saved : []).filter((r) => r && r.custom && r.id).map((r) => ({ id: String(r.id), title: String(r.title || "Reminder"), kind: "clock", on: r.on !== false, anchors: Array.isArray(r.anchors) && r.anchors.length ? r.anchors.filter((a) => REM_ANCH.some((x) => x[0] === a)) : ["mix"], before: Math.max(0, Math.min(14, +r.before || 0)), time: /^\d{1,2}:\d{2}$/.test(r.time || "") ? r.time : "09:00", auto: "", tab: String(r.tab || ""), custom: true })); return base.concat(custom); };
+const remAt = (iso, min) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || ""); if (!m) return null; return new Date(+m[1], +m[2] - 1, +m[3], 0, Math.round(min)).getTime(); };
+const buildReminders = ({ days, rules, remDone, fsDone, now }) => {
+  const out = [], seenAuto = {};
+  (days || []).forEach((d) => {
+    if (!d || d.complete) return; const dd = d.day || {}, mixDate = d.date; if (!mixDate) return;
+    const slots = Array.isArray(dd.slots) ? dd.slots : [];
+    const bakeDates = [...new Set(slots.filter((x) => (x.loaves || 0) > 0).flatMap((x) => (x.sessions || []).map((q) => q.date)).filter(Boolean))].sort();
+    const orders = Array.isArray(dd.orders) ? dd.orders.filter((o) => o && o.day) : [];
+    const delDates = [...new Set(orders.map((o) => o.day))].sort();
+    const anchorDates = { mix: [mixDate], bake: bakeDates, deliver: delDates };
+    const add = (rule, dateISO, dueMs, extra) => { if (dueMs == null || !isFinite(dueMs)) return; const key = d.id + "|" + rule.id + "|" + dateISO; const manual = !!(remDone && remDone[key]); const auto = rule.auto ? !!fsDone(dateISO, rule.auto) : false; if (rule.auto) { const ak = rule.id + "|" + dateISO; if (seenAuto[ak]) return; seenAuto[ak] = 1; } out.push({ key, ruleId: rule.id, runId: d.id, runName: d.name || "Run", title: rule.title, due: dueMs, dateISO, tab: rule.tab || "", auto: rule.auto || "", done: manual || auto, ...(extra || {}) }); };
+    rules.filter((r) => r.on).forEach((r) => {
+      if (r.kind === "clock") { const m = hmToMin(r.time); if (m == null) return; const dates = [...new Set((r.anchors || []).flatMap((a) => anchorDates[a] || []))]; dates.forEach((dt) => { const day = addDaysISO(dt, -(r.before || 0)); add(r, day, remAt(day, m)); }); }
+      else if (r.kind === "levain") { const f = dd.remTimes && dd.remTimes.feedAbs; if (f != null && isFinite(f)) { const t = remAt(mixDate, f - (r.offset || 0)); add(r, new Date(t).toISOString().slice(0, 10) === mixDate ? mixDate : addDaysISO(mixDate, f < 0 ? -1 : 0), t); } }
+      else if (r.kind === "mixstart") { const m = hmToMin(dd.startTime); if (m != null) add(r, mixDate, remAt(mixDate, m - (r.offset || 0))); }
+      else if (r.kind === "oven") { const ov = dd.remTimes && dd.remTimes.ovens; if (ov) Object.keys(ov).forEach((dt) => add(r, dt, remAt(dt, ov[dt] - (r.offset || 0)))); }
+      else if (r.kind === "deliver") { delDates.forEach((dt) => { const ms = orders.filter((o) => o.day === dt).map((o) => hmToMin(o.time)).filter((x) => x != null); if (ms.length) add(r, dt, remAt(dt, Math.min(...ms) - (r.offset || 0))); }); }
+    });
+  });
+  return out.sort((a, b) => a.due - b.due);
+};
+const REM_WINDOW = 48 * 3600000, REM_AHEAD = 36 * 3600000;
+const remWhen = (ms, now) => { const d = new Date(ms), n = new Date(now); const same = d.toDateString() === n.toDateString(); const y = new Date(now - 86400000).toDateString() === d.toDateString(); const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }); return (same ? "today" : y ? "yesterday" : d.toLocaleDateString("en-US", { weekday: "short" })) + " " + t; };
 const CUST_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const findCust = (list, name) => { const n = String(name || "").trim().toLowerCase(); if (!n) return null; return (list || []).find((c) => String(c.name || "").trim().toLowerCase() === n) || (list || []).find((c) => String(c.sheet || "").split(",").some((a) => a.trim().toLowerCase() === n)) || null; };
 const custTime = (c, iso) => { if (!c) return ""; try { const d = DAY_NAMES[new Date(iso + "T12:00:00").getDay()]; return (c.times && c.times[d]) || c.time || ""; } catch (e) { return c.time || ""; } };
@@ -2190,6 +2270,7 @@ function AppInner() {
   const [tempUnit, setTempUnit] = useState("F");
   const [feedMode, setFeedMode] = useState("auto");
   const [levComb, setLevComb] = useState({});
+  const [remCfg, setRemCfg] = useState({ on: true, notify: false, saved: [] }), [remDone, setRemDone] = useState({}), [fsLog, setFsLog] = useState(null), [nowTick, setNowTick] = useState(() => Date.now()), [remTimes, setRemTimes] = useState(null);
   const [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
   const [orderSheet, setOrderSheet] = useState({ url: "", stores: {}, rot: {} }), [ordFetch, setOrdFetch] = useState({ busy: false, err: "", prev: null });
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
@@ -2340,7 +2421,8 @@ function AppInner() {
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
-    setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || ""), ...(o.src === "sheet" ? { src: "sheet" } : {}) })) : []); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
+    setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || ""), ...(o.src === "sheet" ? { src: "sheet" } : {}) })) : []);
+    setRemTimes(d.remTimes && typeof d.remTimes === "object" ? d.remTimes : null); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
     setPrepFilter("all"); setPrepShow("all");
@@ -2376,6 +2458,36 @@ function AppInner() {
   const delDay = (id) => { setDays((ds) => { const nd = ds.filter((d) => d.id !== id); persist(DAYS_KEY, nd); return nd; }); if (currentDayId === id) { setCurrentDayId(null); setView("home"); } };
   const toggleComplete = (id) => setDays((ds) => { const nd = ds.map((d) => d.id === id ? { ...d, complete: !d.complete, updatedAt: Date.now() } : d); persist(DAYS_KEY, nd); return nd; });
   const backHome = () => { editorStash.current = false; setView("home"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
+  const runCard = (d) => {
+    const sl = Array.isArray(d.day && d.day.slots) ? d.day.slots : [];
+    const active = sl.filter((s) => (s.loaves || 0) > 0);
+    const loaves = active.reduce((a, s) => a + (s.loaves || 0), 0);
+    const sess = Array.isArray(d.day && d.day.slots) ? d.day.slots.flatMap((s) => (s.sessions || [])) : [];
+    const bakeDates = [...new Set(sess.map((s) => s.date).filter(Boolean))].sort();
+    const done = !!d.complete;
+    const fmtD = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return iso; } };
+    const uniq = [...new Set(active.map((s) => (s.draft && s.draft.name) || "—"))];
+    const nameLine = uniq.length > 3 ? uniq.slice(0, 3).join(", ") + " +" + (uniq.length - 3) + " more" : uniq.join(", ");
+    const bakeTxt = bakeDates.length ? (bakeDates.length === 1 ? "Bake " + fmtD(bakeDates[0]) : bakeDates.length + " bake dates · " + bakeDates.map(fmtD).join(", ")) : "";
+    return (
+      <div className={"bl-daycard rn-card" + (done ? " done" : "")} key={d.id} data-k="runcard" onClick={() => openDay(d.id)}>
+        <div className="rn-top">
+          <span className="dc-date">{d.date ? fmtD(d.date) : "No date"}</span>
+          <button className={"dc-status rn-status" + (done ? " done" : "")} title="Toggle active / complete" onClick={(e) => { e.stopPropagation(); toggleComplete(d.id); }}><i aria-hidden="true" />{done ? "Done" : "Active"}</button>
+        </div>
+        <div className="dc-name"><InlineName value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /></div>
+        <div className="dc-sum">{active.length ? (active.length + (active.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves") : "No recipes yet"}</div>
+        {nameLine && <div className="dc-recipes">{nameLine}</div>}
+        {bakeTxt && <div className="dc-bake">{bakeTxt}</div>}
+                    {Array.isArray(d.day && d.day.doneBatches) && d.day.doneBatches.length > 0 && <div className="dc-bake">{d.day.doneBatches.length} {d.day.doneBatches.length === 1 ? "mix" : "mixes"} built</div>}
+        <div className="rn-foot">
+          <button className="rn-open" data-f="open-run-card" onClick={(e) => { e.stopPropagation(); openDay(d.id); }}>Open run</button>
+          <button className="rn-ic" title="Duplicate" aria-label="Duplicate run" onClick={(e) => { e.stopPropagation(); dupDay(d.id); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
+          <button className="rn-ic del" title="Delete" aria-label="Delete run" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: d.id, name: d.name, kind: "day" }); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+        </div>
+      </div>
+    );
+  };
   // The rail remembers where you were: leave an open run (or a recipe being edited) for another destination and the Plan / Library button takes you straight back to it.
   const railGo = (k) => {
     if (k === "plan") {
@@ -2454,6 +2566,8 @@ function AppInner() {
             if (Array.isArray(gc.remixes)) setRemixes(gc.remixes);
             if (gc.starter && typeof gc.starter === "object") setStarter({ ...DEFAULT_STARTER, ...gc.starter });
             if (REC_SORTS.some((x) => x[0] === gc.recSort)) setRecSort(gc.recSort);
+            if (gc.reminders && typeof gc.reminders === "object") setRemCfg({ on: gc.reminders.on !== false, notify: !!gc.reminders.notify, saved: Array.isArray(gc.reminders.saved) ? gc.reminders.saved : [] });
+            if (gc.remDone && typeof gc.remDone === "object") setRemDone(gc.remDone);
             if (Array.isArray(gc.customers)) setCustomers(gc.customers.filter((c) => c && typeof c === "object" && c.id).map((c) => ({ id: String(c.id), name: String(c.name || ""), sheet: String(c.sheet || ""), time: String(c.time || ""), times: c.times && typeof c.times === "object" ? c.times : {} })));
             if (gc.orderSheet && typeof gc.orderSheet === "object") setOrderSheet({ url: String(gc.orderSheet.url || ""), stores: gc.orderSheet.stores && typeof gc.orderSheet.stores === "object" ? gc.orderSheet.stores : {}, rot: gc.orderSheet.rot && typeof gc.orderSheet.rot === "object" ? gc.orderSheet.rot : {} });
             if (Array.isArray(gc.extraStarters)) setExtraStarters(gc.extraStarters.filter((x) => x && typeof x === "object" && x.id));
@@ -2516,7 +2630,7 @@ function AppInner() {
   }, []);
   // persist shared globals
   useEffect(() => { if (loaded && +starter.mHyd > 0 && +starter.refHyd !== +starter.mHyd) setStarter((s) => ({ ...s, refHyd: +s.mHyd })); }, [loaded, starter.mHyd, starter.refHyd]);
-  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, loaded]);
+  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, reminders: remCfg, remDone }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, remCfg, remDone, loaded]);
   // a hidden module can never be the place the app opens on (a saved location, or a module switched off while open)
   useEffect(() => {
     if (!loaded) return;
@@ -2527,9 +2641,9 @@ function AppInner() {
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -2751,6 +2865,36 @@ function AppInner() {
 
   // ---- orders: tally into the run, and the oven schedule worked out from delivery order ----
   const orderSched = useMemo(() => buildOrderSchedule({ orders, slots, types, oven, params, bakeOutBy }), [orders, slots, types, oven, params, bakeOutBy]);
+  // reminders: times the engine needs from the open run, saved with it so every run's reminders can be worked out
+  useEffect(() => {
+    if (!loaded || view !== "editor") return;
+    const feed = levainPlan && isFinite(levainPlan.feedOff) && levainPlan.builds && levainPlan.builds.length ? startMin + levainPlan.feedOff : null;
+    const ovens = {}; ((orderSched && orderSched.days) || []).forEach((x) => { if (x.ovenOn != null && isFinite(x.ovenOn)) ovens[x.day] = Math.round(x.ovenOn); });
+    const nt = { feedAbs: feed == null ? null : Math.round(feed), ovens };
+    setRemTimes((cur) => (JSON.stringify(cur) === JSON.stringify(nt) ? cur : nt));
+  }, [loaded, view, levainPlan, orderSched, startMin]);
+  useEffect(() => { const t = setInterval(() => setNowTick(Date.now()), 30000); return () => clearInterval(t); }, []);
+  useEffect(() => {
+    if (!loaded) return; let on = true;
+    const read = async () => { let v = {}; try { const r = typeof window !== "undefined" && window.storage ? await window.storage.get(FS2_KEY) : null; if (r && r.value) v = JSON.parse(r.value) || {}; } catch (e) {} if (on) setFsLog(v && typeof v === "object" ? v : {}); };
+    read(); const onEv = () => read(); window.addEventListener("bakelab-fs", onEv); const t = setInterval(read, 60000);
+    return () => { on = false; window.removeEventListener("bakelab-fs", onEv); clearInterval(t); };
+  }, [loaded]);
+  const remRules = useMemo(() => mergeRemRules(remCfg.saved), [remCfg.saved]);
+  const remAll = useMemo(() => (!loaded || !remCfg.on || fsLog == null ? [] : buildReminders({ days, rules: remRules, remDone, fsDone: (dt, g) => { try { return fsNorm((fsLog || {})[dt])[g].some((r) => r.val != null); } catch (e) { return false; } }, now: nowTick })), [loaded, remCfg.on, days, remRules, remDone, fsLog, nowTick]);
+  const remDue = useMemo(() => remAll.filter((r) => !r.done && r.due <= nowTick && nowTick - r.due <= REM_WINDOW), [remAll, nowTick]);
+  const remSoon = useMemo(() => remAll.filter((r) => !r.done && r.due > nowTick && r.due - nowTick <= REM_AHEAD), [remAll, nowTick]);
+  const remTabCount = (k) => remDue.filter((r) => r.runId === currentDayId && r.tab === k).length;
+  const toggleRem = (key) => setRemDone((m) => { const n = { ...m }; if (n[key]) delete n[key]; else n[key] = Date.now(); const cut = Date.now() - 30 * 86400000; Object.keys(n).forEach((k) => { if (n[k] < cut) delete n[k]; }); return n; });
+  const openRem = (r) => { if (!r.runId || !days.some((d) => d.id === r.runId)) return; openDay(r.runId); if (r.tab) setTab(r.tab); };
+  const askNotif = async () => { try { if (typeof Notification === "undefined") return; const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission(); setRemCfg((c) => ({ ...c, notify: p === "granted" })); } catch (e) {} };
+  useEffect(() => {
+    if (!loaded || !remCfg.on || !remCfg.notify || typeof Notification === "undefined" || Notification.permission !== "granted") return;
+    let seen = {}; try { seen = JSON.parse(localStorage.getItem("bakelab-rem-seen") || "{}") || {}; } catch (e) {}
+    let changed = false;
+    remDue.forEach((r) => { if (seen[r.key]) return; seen[r.key] = nowTick; changed = true; if (nowTick - r.due < 6 * 3600000) { try { new Notification(r.title, { body: (r.runName ? r.runName + " · " : "") + "due " + remWhen(r.due, nowTick), tag: r.key }); } catch (e) {} } });
+    if (changed) { const cut = nowTick - 7 * 86400000; Object.keys(seen).forEach((k) => { if (seen[k] < cut) delete seen[k]; }); try { localStorage.setItem("bakelab-rem-seen", JSON.stringify(seen)); } catch (e) {} }
+  }, [loaded, remCfg.on, remCfg.notify, remDue, nowTick]);
   const commitOrders = (fn) => {
     const next = typeof fn === "function" ? fn(orders) : fn, was = orderTally(orders), now = orderTally(next);
     setOrders(next);
@@ -3456,7 +3600,7 @@ function AppInner() {
         .bl-tab .num{display:none;}
         .bl-tab .tlabel{display:none;}
         .bl-tab .tshort{display:inline;}
-        .bl-home{max-width:1100px;margin:0 auto;padding-top:28px;}
+        .bl-home{max-width:none;margin:0;padding-top:28px;} .bl-home.bl-home-cap{max-width:1040px;} .td-run .rn-card{margin-top:2px;}
         .bl-home-hd{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:24px;padding-bottom:18px;border-bottom:1.5px solid var(--line);}
         .bl-home-actions{display:flex;justify-content:flex-end;margin-bottom:18px;}
         .bl-newday{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--chrome-t);background:var(--chrome2);border:none;border-radius:9px;padding:11px 18px;cursor:pointer;white-space:nowrap;}
@@ -3871,6 +4015,16 @@ function AppInner() {
         .cu-list{display:flex;flex-direction:column;gap:12px;margin-bottom:14px;} .cu-card{background:var(--cream);border:var(--bw1,1px) solid var(--line);border-radius:14px;padding:14px 16px;} .cu-top{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:12px;align-items:end;} .cu-top .bl-field{margin:0;min-width:0;} .cu-top input{width:100%;box-sizing:border-box;} .cu-del{height:42px;min-width:42px;padding:0 12px;border:var(--bw1,1px) solid var(--line);border-radius:10px;background:transparent;color:var(--ink2);font-size:18px;cursor:pointer;} .cu-del.on{background:var(--alert);color:#fff;border-color:var(--alert);font-size:14px;font-weight:700;} .cu-more{margin-top:10px;background:none;border:none;padding:4px 0;color:var(--crust2);font-weight:600;font-size:14px;cursor:pointer;text-decoration:underline;} .cu-days{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin-top:8px;} .cu-days .bl-field{margin:0;} .cu-days input{width:100%;box-sizing:border-box;}
         @media (max-width:700px){.cu-top{grid-template-columns:1fr 1fr;} .cu-del{grid-column:2;justify-self:end;}}
         .rc-sort{display:inline-flex;align-items:center;gap:8px;flex:none;font-size:14px;color:var(--ink2);} .rc-sort select{height:42px;padding:0 10px;border:var(--bw1,1px) solid var(--line);border-radius:10px;background:var(--cream);color:var(--ink);font-family:var(--f-body);font-size:14px;font-weight:600;max-width:170px;}
+        .rm-badge{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--crust);color:#fff;font:700 12px var(--f-body);font-style:normal;line-height:1;box-sizing:border-box;}
+        .rm-badge.rail{position:absolute;top:4px;left:calc(50% + 6px);border:2px solid var(--cream);min-width:22px;height:22px;}
+        .rm-badge.tab{margin-left:8px;background:var(--alert);} .bl-tab.on .rm-badge.tab{background:#fff;color:var(--alert);}
+        .rm-card{background:var(--cream);border:var(--bw1,1px) solid var(--line);border-radius:14px;padding:14px 16px;} .rm-card .bl-eb-sec{margin-bottom:6px;}
+        .rm-empty{margin:4px 0 0;font-size:14px;color:var(--ink2);} .rm-sub{margin:14px 0 4px;font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--ink2);}
+        .rm-row{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:var(--bw1,1px) solid var(--line-s,var(--line));} .rm-row:first-of-type{border-top:none;} .rm-tx{flex:1;min-width:0;display:flex;flex-direction:column;} .rm-tx b{font-size:15px;color:var(--ink);} .rm-tx small{font-size:13px;color:var(--ink2);}
+        .rm-ck{flex:none;width:28px;height:28px;border-radius:8px;border:2px solid var(--ink2);background:transparent;cursor:pointer;padding:0;} .rm-ck:hover{background:var(--paper2);} .rm-row.soon{opacity:.8;} .rm-dot{flex:none;width:10px;height:10px;margin:0 9px;border-radius:50%;background:var(--sand);}
+        .rm-go{flex:none;height:36px;padding:0 14px;border:var(--bw1,1px) solid var(--ink2);border-radius:10px;background:transparent;color:var(--ink);font:700 14px var(--f-body);cursor:pointer;}
+        .rm-rules{padding:6px 16px 14px;} .rm-rule{padding:10px 0;border-top:var(--bw1,1px) solid var(--line-s,var(--line));} .rm-rule:first-child{border-top:none;} .rm-rule.off .pf2-txt{opacity:.55;} .rm-rule-hd{display:flex;align-items:center;gap:12px;} .rm-rule-hd .pf2-txt{flex:1;min-width:0;} .rm-edit{flex:none;background:none;border:none;color:var(--crust2);font:600 14px var(--f-body);text-decoration:underline;cursor:pointer;padding:6px;}
+        .rm-rule-ed{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px 0 4px;} .rm-rule-ed .bl-field{margin:0;min-width:120px;} .rm-anch{display:flex;gap:6px;flex-wrap:wrap;width:100%;} .rm-anch button{height:36px;padding:0 12px;border:var(--bw1,1px) solid var(--ink2);border-radius:var(--rp,18px);background:transparent;color:var(--ink);font:600 14px var(--f-body);cursor:pointer;} .rm-anch button.on{background:var(--chrome);color:var(--chrome-t);} .rm-del{height:36px;padding:0 12px;border:var(--bw1,1px) solid var(--alert);border-radius:10px;background:transparent;color:var(--alert);font:600 14px var(--f-body);cursor:pointer;}
         .ord-tobake{margin-bottom:16px;} .ord-panel h3{margin:0 0 6px;} .ord-note{margin:0 0 12px;font-size:14px;line-height:1.45;color:var(--ink2);} .ord-rows{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;}
         .ord-row{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(150px,1.3fr) 90px 170px 160px 52px;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-row .bl-field{margin:0;min-width:0;} .ord-row input,.ord-row select{width:100%;box-sizing:border-box;}
         .ord-x{height:52px;border:1px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink2);font-size:22px;cursor:pointer;}
@@ -4377,6 +4531,7 @@ function AppInner() {
           .bl-dnav .dn-pref{border:none;background:transparent;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);align-items:center;cursor:pointer;}
           .bl-dnav .dn.on,.bl-dnav .dn-pref.on{background:var(--paper2);color:var(--ink);} .bl-dnav .dn:not(.on):hover,.bl-dnav .dn-pref:not(.on):hover{background:rgba(235,217,192,.5);color:var(--ink);} .bl-root.dark .bl-dnav .dn:not(.on):hover,.bl-root.dark .bl-dnav .dn-pref:not(.on):hover{background:color-mix(in srgb,var(--paper2) 50%,transparent);}
           .bl-gear{display:none;}
+          .rm-badge.rail{top:50%;left:auto;right:12px;transform:translateY(-50%);border:none;} .bl-root.nav-c .rm-badge.rail{top:5px;right:2px;transform:none;border:2px solid var(--cream);}
         }
         /* one dropdown arrow everywhere: same glyph, 14px from the right edge, text never runs under it */
         .bl-root select{appearance:none !important;-webkit-appearance:none !important;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%231F1A15' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") !important;background-repeat:no-repeat !important;background-position:right 14px center !important;background-size:14px 14px !important;padding-right:40px !important;text-overflow:ellipsis;}
@@ -4425,7 +4580,7 @@ function AppInner() {
 `}</style>
 
       {view === "home" && (
-        <div className={"bl-home" + (homeTab === "recipes" && builderView === "edit" && editingDraft ? " rc-ed" : "")}>
+        <div className={"bl-home" + (homeTab === "today" || homeTab === "bakedays" ? " bl-home-cap" : "") + (homeTab === "recipes" && builderView === "edit" && editingDraft ? " rc-ed" : "")}>
           <div className="bl-home-hd">
             <div className="bl-dest-hd">
               <div><p className="eb">{homeTab === "prefs" ? "SETTINGS" : ({ today: "TODAY", bakedays: "RUNS", shop: "FROM YOUR RUNS" }[homeTab] || "LIBRARY")}</p>
@@ -4439,21 +4594,25 @@ function AppInner() {
             <div className="bl-slidepanel bl-today" data-k="todaytab">
               <div className="td-cols">
                 <div className="td-run">
+                  <p className="eb bl-eb-sec">IN PROGRESS</p>
                   {days.filter((d) => !d.complete).length === 0 ? (
                     <div className="bl-simple"><h3>No run in progress</h3><p>Start a run to plan, prep, build the levain and mix.</p><button className="btn" onClick={newDay}>+ New run</button></div>
                   ) : days.filter((d) => !d.complete).sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => {
-                    const act = (Array.isArray(d.day && d.day.slots) ? d.day.slots : []).filter((x) => (x.loaves || 0) > 0);
-                    const built = Array.isArray(d.day && d.day.doneBatches) ? d.day.doneBatches.length : 0;
-                    const loaves = act.reduce((n, x) => n + (x.loaves || 0), 0);
-                    return (
-                      <div className="td-card" key={d.id} data-k="todayrun">
-                        <div className="td-top"><InlineName as="b" value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /><span className="td-tag">{built > 0 ? "Mixing" : "Planned"}</span></div>
-                        <p>{fmtShortDay(d.date) + " · " + (act.length ? act.length + (act.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves" : "no recipes yet")}</p>
-                        {built > 0 && <p>{built} {built === 1 ? "mix" : "mixes"} built</p>}
-                        <button className="td-open" data-f="open-run" onClick={() => openDay(d.id)}>Open run</button>
-                      </div>
-                    );
+                    return runCard(d);
                   })}
+                  {remCfg.on && <div className="rm-card" data-k="reminders">
+                    <p className="eb bl-eb-sec">REMINDERS{remDue.length ? " · " + remDue.length + " DUE" : ""}</p>
+                    {remDue.length === 0 && <p className="rm-empty" data-k="remempty">Nothing due right now.</p>}
+                    {remDue.map((r) => (
+                      <div className="rm-row due" key={r.key} data-k="remrow">
+                        <button className="rm-ck" role="checkbox" aria-checked={false} aria-label={"Mark done: " + r.title} data-f="rem-done" onClick={() => toggleRem(r.key)} />
+                        <div className="rm-tx"><b>{r.title}</b><small>{r.runName} · was due {remWhen(r.due, nowTick)}</small></div>
+                        {r.runId && r.tab && <button className="rm-go" data-f="rem-open" onClick={() => openRem(r)}>Open</button>}
+                      </div>))}
+                    {remSoon.length > 0 && <p className="rm-sub">COMING UP</p>}
+                    {remSoon.slice(0, 5).map((r) => (
+                      <div className="rm-row soon" key={r.key} data-k="remsoon"><span className="rm-dot" aria-hidden="true" /><div className="rm-tx"><b>{r.title}</b><small>{r.runName} · {remWhen(r.due, nowTick)}</small></div></div>))}
+                  </div>}
                 </div>
                 <FoodSafetyLog tempUnit={tempUnit} cToU={cToU} uToC={uToC} />
               </div>
@@ -4468,35 +4627,7 @@ function AppInner() {
             <div className="bl-emptytab">No runs yet — create your first.</div>
           ) : (
             <div className="bl-daygrid rn-grid">
-              {[...days].sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => {
-                const sl = Array.isArray(d.day && d.day.slots) ? d.day.slots : [];
-                const active = sl.filter((s) => (s.loaves || 0) > 0);
-                const loaves = active.reduce((a, s) => a + (s.loaves || 0), 0);
-                const sess = Array.isArray(d.day && d.day.slots) ? d.day.slots.flatMap((s) => (s.sessions || [])) : [];
-                const bakeDates = [...new Set(sess.map((s) => s.date).filter(Boolean))].sort();
-                const done = !!d.complete;
-                const fmtD = (iso) => { try { return new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); } catch (e) { return iso; } };
-                const uniq = [...new Set(active.map((s) => (s.draft && s.draft.name) || "—"))];
-                const nameLine = uniq.length > 3 ? uniq.slice(0, 3).join(", ") + " +" + (uniq.length - 3) + " more" : uniq.join(", ");
-                const bakeTxt = bakeDates.length ? (bakeDates.length === 1 ? "Bake " + fmtD(bakeDates[0]) : bakeDates.length + " bake dates · " + bakeDates.map(fmtD).join(", ")) : "";
-                return (
-                  <div className={"bl-daycard rn-card" + (done ? " done" : "")} key={d.id} data-k="runcard" onClick={() => openDay(d.id)}>
-                    <div className="rn-top">
-                      <span className="dc-date">{d.date ? fmtD(d.date) : "No date"}</span>
-                      <button className={"dc-status rn-status" + (done ? " done" : "")} title="Toggle active / complete" onClick={(e) => { e.stopPropagation(); toggleComplete(d.id); }}><i aria-hidden="true" />{done ? "Done" : "Active"}</button>
-                    </div>
-                    <div className="dc-name"><InlineName value={d.name || "Untitled"} onCommit={(v) => renameDay(d.id, v)} placeholder="Run name" /></div>
-                    <div className="dc-sum">{active.length ? (active.length + (active.length === 1 ? " recipe · " : " recipes · ") + loaves + " loaves") : "No recipes yet"}</div>
-                    {nameLine && <div className="dc-recipes">{nameLine}</div>}
-                    {bakeTxt && <div className="dc-bake">{bakeTxt}</div>}
-                    <div className="rn-foot">
-                      <button className="rn-open" data-f="open-run-card" onClick={(e) => { e.stopPropagation(); openDay(d.id); }}>Open run</button>
-                      <button className="rn-ic" title="Duplicate" aria-label="Duplicate run" onClick={(e) => { e.stopPropagation(); dupDay(d.id); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg></button>
-                      <button className="rn-ic del" title="Delete" aria-label="Delete run" onClick={(e) => { e.stopPropagation(); setDelTarget({ id: d.id, name: d.name, kind: "day" }); }}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
-                    </div>
-                  </div>
-                );
-              })}
+              {[...days].sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => runCard(d))}
             </div>
           )}
           <div className="bl-note">Each run saves its own recipes, loaf counts, schedule, temperatures and levain feed plan. Your recipe library and starter settings are shared across every run.</div>
@@ -4724,7 +4855,7 @@ function AppInner() {
           </div>)}
 
           {homeTab === "equipment" && <div className={"bl-slidepanel" + slideDir}><EquipmentTab equipment={equipment} setEquipment={setEquipment} /></div>}
-          {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
+          {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab remCfg={remCfg} setRemCfg={setRemCfg} remRules={remRules} askNotif={askNotif} modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
           {homeTab === "customers" && modules.orders && <div className={"bl-slidepanel" + slideDir}><CustomersTab customers={customers} setCustomers={setCustomers} /></div>}
           {homeTab === "pantry" && modules.pantry && <div className={"bl-slidepanel" + slideDir}><PantryTab pantry={pantry} setPantry={setPantry} costSettings={costSettings} setCostSettings={setCostSettings} coreRecipes={coreRecipes} /></div>}
           {homeTab === "starter" && (() => {
@@ -4756,7 +4887,7 @@ function AppInner() {
         {[["plan", "Plan", "Plan"], ["orders", "Orders", "Orders"], ["prep", "Prep", "Prep"], ["levain", "Levain", "Levain"], ["build", "Mix", "Mix"], ["fold", "Bulk/Shape", "Bulk/Shape"], ["timers", "Timers", "Timers"], ["bake", "Bake", "Bake"], ["costs", "Costs", "Costs"]]
           .filter((t) => !MODULES.some((m) => m.key === t[0]) || modules[t[0]] || (t[0] === "bake" && modules.orders))
           .map((t, i) => (
-            <button key={t[0]} role="tab" aria-selected={tab === t[0]} className={"bl-tab" + (tab === t[0] ? " on" : "")} data-f={"tab-" + t[0]} onClick={() => goTab(t[0])}><span className="num">{i + 1}</span><span className="tlabel">{t[1]}</span></button>
+            <button key={t[0]} role="tab" aria-selected={tab === t[0]} className={"bl-tab" + (tab === t[0] ? " on" : "")} data-f={"tab-" + t[0]} onClick={() => goTab(t[0])}><span className="num">{i + 1}</span><span className="tlabel">{t[1]}</span>{remTabCount(t[0]) > 0 && <i className="rm-badge tab" data-k="tabbadge" aria-label={remTabCount(t[0]) + " reminders"}>{remTabCount(t[0])}</i>}</button>
           ))}
       </div>
 
@@ -5856,7 +5987,7 @@ function AppInner() {
     <nav className="bl-dnav" data-k="destnav" aria-label="Main">
       <div className="dn-brand"><img className="dn-logo-w" src={LOGO_WORD} alt="BakeLab" width="150" height="44" /><img className="dn-logo-b" src={LOGO_BTN} alt="BakeLab" width="44" height="44" /></div>
       {[["today", "Today"], ["plan", "Plan"], ["shop", "Shop"], ["library", "Library"]].map(([k, l]) => (
-        <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => railGo(k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span></button>
+        <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => railGo(k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span>{k === "today" && remDue.length > 0 && <i className="rm-badge rail" data-k="railbadge" aria-label={remDue.length + " reminders due"}>{remDue.length}</i>}</button>
       ))}
       <div className="dn-spacer" />
       <button className="dn-pref dn-theme" data-f="theme-toggle" data-tip={isDark ? "Light mode" : "Dark mode"} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={isDark} onClick={toggleTheme}>{isDark ? SUN_ICON : MOON_ICON}<span className="dn-l">{isDark ? "Light mode" : "Dark mode"}</span></button>
