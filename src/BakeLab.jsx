@@ -655,15 +655,16 @@ function mixSheetData({ b, i, total, t, params, groupOf, showTemp, waterTemp, mi
 const fmtClock12 = (t) => { const x = ((Math.round(t) % 1440) + 1440) % 1440; let h = Math.floor(x / 60); const m = x % 60; const ap = h >= 12 ? "PM" : "AM"; h = h % 12; if (h === 0) h = 12; return h + ":" + String(m).padStart(2, "0") + " " + ap; };
 const fmtBakeDay = (iso) => { try { if (!iso) return ""; const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "long" }); } catch (e) { return ""; } };
 // The printable bake chart for one delivery day: one row per oven load, one column per bread.
-function BakeChart({ d, types, fmtTemp, ovenName }) {
-  const cols = d.breadTi, colTot = (ti) => d.loads.reduce((a, l) => a + l.parts.filter((p) => p.ti === ti).reduce((x, p) => x + p.n, 0), 0);
+function BakeChart({ d, types, fmtTemp, ovenName, overflowName }) {
+  const ovl = d.overflow || [];
+  const cols = d.breadTi, colTot = (ti) => d.loads.concat(ovl).reduce((a, l) => a + l.parts.filter((p) => p.ti === ti).reduce((x, p) => x + p.n, 0), 0);
   const title = (d.day ? fmtBakeDay(d.day) + " " : "") + "Bake Schedule";
   return (
     <div className="ob-chart" data-k="bakechart" data-day={d.day}>
       <table>
         <thead>
           <tr className="ob-title"><th colSpan={cols.length + 4}>{title}{d.day ? <span> · {fmtShortDay(d.day)}</span> : null}</th></tr>
-          <tr><th className="l">Oven on at:</th><th className="t" data-k="ovenon">{fmtClock12(d.ovenOn)}</th>{cols.map((ti) => <th key={ti} className="b">{types[ti].name}</th>)}<th className="b">Bake total</th><th className="l">For</th></tr>
+          <tr><th className="l">Oven on at:</th><th className="t" data-k="ovenon">{d.ovenOn == null ? "–" : fmtClock12(d.ovenOn)}</th>{cols.map((ti) => <th key={ti} className="b">{types[ti].name}</th>)}<th className="b">Bake total</th><th className="l">For</th></tr>
         </thead>
         <tbody>
           {d.loads.map((l) => (
@@ -675,9 +676,18 @@ function BakeChart({ d, types, fmtTemp, ovenName }) {
               <td className="for">{l.parts.reduce((a, p) => { const x = a.find((c) => c.name === p.customer); if (x) x.n += p.n; else a.push({ name: p.customer, n: p.n }); return a; }, []).map((c) => c.name + " " + c.n).join(" · ")}</td>
             </tr>
           ))}
+          {ovl.map((l) => (
+            <tr key={"o" + l.i} data-k="bakeovf" className="ob-ovf">
+              <th className="l">{overflowName || "Dutch oven"} {l.i + 1}<small>{l.bakeMin} min · {fmtTemp(l.temp)}</small></th>
+              <td className="t">your timing</td>
+              {cols.map((ti) => { const n = l.parts.filter((p) => p.ti === ti).reduce((a, p) => a + p.n, 0); return <td key={ti} className="n">{n || ""}</td>; })}
+              <td className="n tot">{l.n}</td>
+              <td className="for">{l.parts.reduce((a, p) => { const x = a.find((c) => c.name === p.customer); if (x) x.n += p.n; else a.push({ name: p.customer, n: p.n }); return a; }, []).map((c) => c.name + " " + c.n).join(" · ")}</td>
+            </tr>
+          ))}
         </tbody>
         <tfoot>
-          <tr><th className="l">Last bake out</th><td className="t" data-k="lastout">{fmtClock12(d.lastOut)}</td>{cols.map((ti) => <td key={ti} className="n">{colTot(ti)}</td>)}<td className="n tot">{d.total}</td><td className="for" /></tr>
+          <tr><th className="l">Last bake out</th><td className="t" data-k="lastout">{d.lastOut == null ? "–" : fmtClock12(d.lastOut)}</td>{cols.map((ti) => <td key={ti} className="n">{colTot(ti)}</td>)}<td className="n tot">{d.total}</td><td className="for" /></tr>
         </tfoot>
       </table>
       <p className="ob-deliv" data-k="deliveries"><b>Deliveries:</b> {d.customers.map((c) => c.name + " " + c.n + (c.tm != null ? " by " + fmtClock12(c.tm) : "")).join("  ·  ")}{ovenName ? "  ·  " + ovenName : ""}</p>
@@ -1911,7 +1921,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-09 z42"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-09 z43"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2047,7 +2057,15 @@ const orderTally = (orders) => { const t = {}; (orders || []).forEach((o) => { c
 // Oven loads for each delivery day. Orders are taken earliest delivery first and loaves are poured into loads in that order, mixing breads freely, so each load
 // is full (the oven's loaves per load) except the last, and one customer's bread is all baked before the next customer's. A load that mixes breads bakes for the longest time. The clock then runs BACKWARDS from "final bake out by": the last load comes out at that time, each earlier load
 // ends one recovery before the next one goes in, and the oven goes on one preheat before the first load.
-const buildOrderSchedule = ({ orders, slots, types, oven, params, bakeOutBy }) => {
+// Overflow (Dutch oven) rule: a load of this many loaves or fewer, with no Pullmans in it, bakes in the overflow oven beside the main one, so it leaves the main oven's queue. The baker times that oven.
+const overflowCap = (ovf) => (ovf ? ovenShapeCap(ovf, "round") : 0);
+const splitOverflow = (loads, cap, shapeOf) => {
+  if (!(cap > 0)) return [];
+  const small = loads.filter((l) => l.n <= cap && !l.parts.some((p) => { const sh = shapeOf(p.ti); return sh === "pullman1" || sh === "pullman2"; }));
+  small.forEach((l) => { loads.splice(loads.indexOf(l), 1); });
+  return small;
+};
+const buildOrderSchedule = ({ orders, slots, types, oven, overflow, params, bakeOutBy }) => {
   const flatCap = Math.max(1, Math.floor(+params.ovenCap || 1));
   const capFor = (shape) => { if (oven) { const c = ovenShapeCap(oven, shape) || ovenShapeCap(oven, "round"); if (c > 0) return c; } return flatCap; };
   const preheat = Math.max(0, oven ? +oven.preheatMin || 0 : +params.preheatMin || 0), recover = Math.max(0, oven ? +oven.recoverMin || 0 : +params.recoverMin || 0);
@@ -2074,6 +2092,8 @@ const buildOrderSchedule = ({ orders, slots, types, oven, params, bakeOutBy }) =
         p.n++;
       }
     });
+    const ovl = splitOverflow(loads, overflowCap(overflow), (ti) => types[ti] && types[ti].shape);
+    ovl.forEach((l, i) => { l.i = i; l.fill = Math.max(0, Math.min(1, 1 - l.room)); });
     let cur = end0;
     for (let i = loads.length - 1; i >= 0; i--) { loads[i].end = cur; loads[i].start = cur - loads[i].bakeMin; cur = loads[i].start - recover; }
     loads.forEach((l, i) => { l.i = i; l.fill = Math.max(0, Math.min(1, 1 - l.room)); });
@@ -2081,7 +2101,7 @@ const buildOrderSchedule = ({ orders, slots, types, oven, params, bakeOutBy }) =
     const customers = []; list.forEach((o) => { const c = (o.customer || "").trim() || "No name"; if (!customers.some((x) => x.name === c)) customers.push({ name: c, tm: o.tm, n: 0 }); });
     list.forEach((o) => { const c = customers.find((x) => x.name === ((o.customer || "").trim() || "No name")); c.n += o.q; });
     const ovenOn = loads.length ? loads[0].start - preheat : null;
-    return { day, loads, breadTi, customers, ovenOn, firstIn: loads.length ? loads[0].start : null, lastOut: loads.length ? loads[loads.length - 1].end : null, total: loads.reduce((a, l) => a + l.n, 0), startsEarly: ovenOn != null && ovenOn < 0 };
+    return { day, loads, breadTi, customers, ovenOn, firstIn: loads.length ? loads[0].start : null, lastOut: loads.length ? loads[loads.length - 1].end : null, overflow: ovl, total: loads.reduce((a, l) => a + l.n, 0) + ovl.reduce((a, l) => a + l.n, 0), startsEarly: ovenOn != null && ovenOn < 0 };
   });
   return { days, preheat, recover };
 };
@@ -2295,9 +2315,10 @@ function AppInner() {
   const [maxBatch, setMaxBatch] = useState(19000);
   const [equipment, setEquipment] = useState(DEFAULT_EQUIPMENT); // shared across runs
   const [mixerId, setMixerId] = useState(null); // this run's mixer / oven (null = type the numbers by hand, as before)
-  const [ovenId, setOvenId] = useState(null);
+  const [ovenId, setOvenId] = useState(null), [overflowId, setOverflowId] = useState(null);
   const mixer = equipment.mixers.find((x) => x.id === mixerId) || null;
   const oven = equipment.ovens.find((x) => x.id === ovenId) || null;
+  const ovf = equipment.ovens.find((x) => x.id === overflowId && x.id !== ovenId) || null;
   const mixerFlourCapG = mixer ? eqNum(mixer.flourKg) * 1000 : 0;
   const [ambientTemp, setAmbientTemp] = useState(21);
   const [starterTemp, setStarterTemp] = useState(21);
@@ -2481,7 +2502,7 @@ function AppInner() {
     setParams({ ...DEFAULTS, ...(d.params || {}) });
     setSlots(normalizeSlots(d.slots));
     setMaxBatch(typeof d.maxBatch === "number" ? d.maxBatch : 19000);
-    setMixerId(typeof d.mixerId === "string" ? d.mixerId : null); setOvenId(typeof d.ovenId === "string" ? d.ovenId : null);
+    setMixerId(typeof d.mixerId === "string" ? d.mixerId : null); setOvenId(typeof d.ovenId === "string" ? d.ovenId : null); setOverflowId(typeof d.overflowId === "string" ? d.overflowId : null);
     setAmbientTemp(typeof d.ambientTemp === "number" ? d.ambientTemp : 21);
     setStarterTemp(typeof d.starterTemp === "number" ? d.starterTemp : 21);
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
@@ -2710,9 +2731,9 @@ function AppInner() {
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, weighed };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, weighed, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, overflowId, orders, bakeOutBy, remTimes, weighed, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -2933,7 +2954,7 @@ function AppInner() {
   const stockRows = useMemo(() => stockCheck(costLock ? costLock.result.demand : runCosts.demand, pantryForCheck, dayDate, todayISO()), [runCosts, costLock, pantryForCheck, dayDate]);
 
   // ---- orders: tally into the run, and the oven schedule worked out from delivery order ----
-  const orderSched = useMemo(() => buildOrderSchedule({ orders, slots, types, oven, params, bakeOutBy }), [orders, slots, types, oven, params, bakeOutBy]);
+  const orderSched = useMemo(() => buildOrderSchedule({ orders, slots, types, oven, overflow: ovf, params, bakeOutBy }), [orders, slots, types, oven, ovf, params, bakeOutBy]);
   // reminders: times the engine needs from the open run, saved with it so every run's reminders can be worked out
   useEffect(() => {
     if (!loaded || view !== "editor") return;
@@ -3043,10 +3064,12 @@ function AppInner() {
           loads.push({ parts, label, n: parts.reduce((a, p) => a + p.n, 0), fill: Math.min(1, Math.max(0, 1 - room)), bakeMin: g.bakeMin, steamMin: g.steamMin, temp: g.temp });
         }
       });
+      const ovl = splitOverflow(loads, overflowCap(ovf), (ti) => types[ti] && types[ti].shape);
+      ovl.forEach((l, i) => { l.i = i; });
       let cur = preheat;
       const sched = loads.map((ld, i) => { const startOff = cur, ventOff = cur + ld.steamMin, endOff = cur + ld.bakeMin; cur = endOff + recover; return { ...ld, i, startOff, ventOff, endOff }; });
       const lastOut = sched.length ? sched[sched.length - 1].endOff : preheat;
-      return { date, items, sched, firstIn: preheat, lastOut, totalLoaves: loads.reduce((a, l) => a + l.n, 0), loadCount: sched.length };
+      return { date, items, sched, overflow: ovl, firstIn: preheat, lastOut, totalLoaves: loads.reduce((a, l) => a + l.n, 0) + ovl.reduce((a, l) => a + l.n, 0), loadCount: sched.length };
     };
     const dateSchedules = Object.entries(dateMap).sort(([a], [b]) => a.localeCompare(b)).map(([date, items]) => scheduleDate(date, items));
     const pool = types.map((t, ti) => {
@@ -3066,7 +3089,7 @@ function AppInner() {
       }));
     }
     return { cap, preheat, recover, dateSchedules, pool, notes };
-  }, [types, plan, slots, oven, params.ovenCap, params.preheatMin, params.recoverMin]);
+  }, [types, plan, slots, oven, ovf, params.ovenCap, params.preheatMin, params.recoverMin]);
 
   // temperature unit display/input conversion (math stays in Celsius)
   const cToU = (c) => (tempUnit === "F" ? c * 9 / 5 + 32 : c);
@@ -5215,8 +5238,15 @@ function AppInner() {
                 <option value="">Manual (loaves per load, Bake tab)</option>
                 {equipment.ovens.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
               </select></div>
+            <div className="bl-field"><label>Overflow oven</label>
+              <select data-f="ovfSel" value={ovf ? ovf.id : ""} onChange={(e) => setOverflowId(e.target.value || null)}>
+                <option value="">None</option>
+                {equipment.ovens.filter((x) => !oven || x.id !== oven.id).map((x) => <option key={x.id} value={x.id}>{x.name}{overflowCap(x) > 0 ? " · up to " + overflowCap(x) + " loaves" : ""}</option>)}
+              </select></div>
           </div>
           <div className="note eq-notes" data-k="equipnote">
+            {ovf && overflowCap(ovf) > 0 && <div data-k="ovfnote">Loads of {overflowCap(ovf)} or fewer loaves (no Pullmans) bake in {ovf.name} beside the main oven, so they drop out of its queue. You time that oven yourself.</div>}
+            {ovf && overflowCap(ovf) <= 0 && <div className="eq-warn" data-k="ovfwarn">{ovf.name} has no boule number set on the Equipment tab, so nothing moves to it.</div>}
             {mixer && mixerFlourCapG > 0 && types.map((t, ti) => { const sm = plan.summaries[ti]; return (sm && sm.loaves > 0 && sm.byFlour) ? <div key={"m" + ti}>{t.name}: about {fmtG(sm.fplG)} g of gross flour per loaf, so up to <b>{sm.maxLPB}</b> {sm.maxLPB === 1 ? "loaf" : "loaves"} per mix ({fmtKg(mixerFlourCapG)} flour limit).</div> : null; })}
             {mixer && mixerFlourCapG <= 0 && <div className="eq-warn">{mixer.name} has no flour capacity yet, so the manual max dough applies. Set it on the Equipment tab.</div>}
             {(!mixer || mixerFlourCapG <= 0) && <div>This capacity — your mixer / bulk vessel — decides the batch count, not the loaf total. At {maxBatch / 1000}kg you can mix ~{Math.floor(maxBatch / 850)} loaves at 850g per batch. Per-batch weights appear under Batch builds.</div>}
@@ -5857,7 +5887,7 @@ function AppInner() {
             })()}
             {orderSched.days.length === 0 ? <p className="ord-note" data-k="nobake">Enter orders with a bread and a quantity to see the bake schedule.</p> : (
               <React.Fragment>
-                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} />)}
+                {orderSched.days.map((d) => <BakeChart key={d.day || "x"} d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} />)}
                 <button className="bl-sheet-done ord-print" data-f="orderPrint" onClick={() => setOrderSheetOpen(true)}>Print bake schedule</button>
               </React.Fragment>
             )}
@@ -5911,8 +5941,8 @@ function AppInner() {
                         <span className="ds-date">{ds.date}</span>
                         <div className="ss-start"><label>Oven on</label><input type="time" value={bakeDateTimes[ds.date] || "08:00"} onChange={(e) => setOvenTime(ds.date, e.target.value)} /></div>
                       </div>
-                      {ds.loadCount === 0 ? <div className="bl-sessempty">No loaves for this date.</div> : (<>
-                        <div className="bl-preheat">Oven on <b>{fmtClock(bs)}</b> · preheat {bakePlan.preheat} min → first load <b>{fmtClock(bs + ds.firstIn)}</b> · last out <b>{fmtClock(bs + ds.lastOut)}</b> · {fmtDur(ds.lastOut)} running · {ds.loadCount} {ds.loadCount === 1 ? "load" : "loads"} / {ds.totalLoaves} loaves</div>
+                      {ds.loadCount === 0 && !(ds.overflow && ds.overflow.length) ? <div className="bl-sessempty">No loaves for this date.</div> : (<>
+                        {ds.loadCount > 0 && <div className="bl-preheat">Oven on <b>{fmtClock(bs)}</b> · preheat {bakePlan.preheat} min → first load <b>{fmtClock(bs + ds.firstIn)}</b> · last out <b>{fmtClock(bs + ds.lastOut)}</b> · {fmtDur(ds.lastOut)} running · {ds.loadCount} {ds.loadCount === 1 ? "load" : "loads"} / {ds.totalLoaves} loaves</div>}
                         {ds.items && ds.items.length > 0 && (
                           <div className="bl-profiles">
                             <span className="bl-prof-lbl">bake profiles:</span>
@@ -5943,6 +5973,20 @@ function AppInner() {
                             </React.Fragment>
                           ))}
                         </div>
+                        {ds.overflow && ds.overflow.length > 0 && (
+                          <div className="bl-ovf" data-k="ovfloads">
+                            <p className="eb bl-eb-sec">{(ovf ? ovf.name : "Overflow oven").toUpperCase()} · YOUR TIMING</p>
+                            {ds.overflow.map((ld) => (
+                              <div className="bl-load" key={"o" + ld.i} data-k="ovfload">
+                                <div className="lo-no">D{ld.i + 1}</div>
+                                <div className="lo-body">
+                                  <div className="lo-hd"><span className="lo-nm">{ld.label}</span><span className="lo-n">{ld.n} {ld.n === 1 ? "loaf" : "loaves"}</span><span className="lo-temp">{showTemp(ld.temp)}</span></div>
+                                  <div className="lo-times"><span>{ld.bakeMin} min{ld.steamMin > 0 && ld.steamMin < ld.bakeMin ? " · lid on " + ld.steamMin + " min" : ""}</span></div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                         {(() => {
                           const isToday = ds.date === todayISO();
                           const bakeSpan = Math.max(ds.lastOut, 60);
@@ -6123,7 +6167,7 @@ function AppInner() {
         <div className="label-stage"><div className="label-sheets">
           {orderSched.days.map((d) => (
             <div className="label-sheet ob-page" key={d.day || "x"} style={{ width: "11in", minHeight: "8.5in", boxSizing: "border-box", padding: "0.6in" }}>
-              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} />
+              <BakeChart d={d} types={types} fmtTemp={showTemp} ovenName={oven ? oven.name : ""} overflowName={ovf ? ovf.name : ""} />
             </div>
           ))}
         </div></div>
