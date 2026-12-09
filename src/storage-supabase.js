@@ -32,15 +32,30 @@ function unmarkDirty(key) { writeDirty(readDirty().filter((k) => k !== key)); }
 
 export function installSupabaseStorage(supabase, userId) {
   const online = () => (typeof navigator === "undefined" ? true : navigator.onLine);
+  // Last cloud updated_at this device has seen per key. If the cloud copy differs when we
+  // go to write, another device saved in between: don't overwrite silently, tell the app.
+  const seen = new Map();
+  const conflicts = new Set();
+  const announce = () => { try { window.dispatchEvent(new CustomEvent("bakelab-stale", { detail: { keys: [...conflicts] } })); } catch {} };
 
   async function cloudGet(key) {
-    const { data, error } = await supabase.from(TABLE).select("value").eq("user_id", userId).eq("key", key).maybeSingle();
+    const { data, error } = await supabase.from(TABLE).select("value,updated_at").eq("user_id", userId).eq("key", key).maybeSingle();
     if (error) throw error;
+    if (data) seen.set(key, Date.parse(data.updated_at));
     return data ? data.value : null;
   }
-  async function cloudSet(key, value) {
-    const { error } = await supabase.from(TABLE).upsert({ user_id: userId, key, value, updated_at: new Date().toISOString() }, { onConflict: "user_id,key" });
+  async function cloudSet(key, value, force) {
+    if (!force && seen.has(key)) {
+      const { data, error: e0 } = await supabase.from(TABLE).select("updated_at").eq("user_id", userId).eq("key", key).maybeSingle();
+      if (e0) throw e0;
+      if (data && Date.parse(data.updated_at) !== seen.get(key)) {
+        const err = new Error("stale"); err.stale = true; throw err;
+      }
+    }
+    const at = new Date().toISOString();
+    const { error } = await supabase.from(TABLE).upsert({ user_id: userId, key, value, updated_at: at }, { onConflict: "user_id,key" });
     if (error) throw error;
+    seen.set(key, Date.parse(at)); conflicts.delete(key);
   }
   async function cloudDelete(key) {
     const { error } = await supabase.from(TABLE).delete().eq("user_id", userId).eq("key", key);
@@ -52,7 +67,7 @@ export function installSupabaseStorage(supabase, userId) {
     for (const key of readDirty()) {
       const v = lget(key);
       if (v == null) { unmarkDirty(key); continue; }
-      try { await cloudSet(key, v); unmarkDirty(key); } catch { /* stay dirty, try again later */ }
+      try { await cloudSet(key, v); unmarkDirty(key); } catch (e) { if (e && e.stale) { conflicts.add(key); announce(); } /* else stay dirty, try again later */ }
     }
   }
 
@@ -78,7 +93,7 @@ export function installSupabaseStorage(supabase, userId) {
       const v = typeof value === "string" ? value : JSON.stringify(value);
       lset(key, v);            // instant + offline-safe
       markDirty(key);
-      if (online()) { try { await cloudSet(key, v); unmarkDirty(key); } catch {} }
+      if (online()) { try { await cloudSet(key, v); unmarkDirty(key); } catch (e) { if (e && e.stale) { conflicts.add(key); announce(); } } }
       return { key, ok: true };
     },
     async delete(key) {
@@ -103,6 +118,10 @@ export function installSupabaseStorage(supabase, userId) {
       return { keys: [...set] };
     },
   };
+
+  // Banner actions: keep this device's copy (force write) or drop it and reload the cloud copy.
+  storage.keepMine = async () => { for (const k of [...conflicts]) { try { await cloudSet(k, lget(k), true); unmarkDirty(k); } catch {} } announce(); };
+  storage.useCloud = () => { for (const k of [...conflicts]) { unmarkDirty(k); ldel(k); } conflicts.clear(); };
 
   if (typeof window !== "undefined") {
     window.storage = storage;

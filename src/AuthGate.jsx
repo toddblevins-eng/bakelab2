@@ -26,6 +26,9 @@ const button = { width: "100%", padding: "12px 14px", fontSize: 15, fontWeight: 
 const note = { fontSize: 12, color: "#b09070", marginTop: 16, lineHeight: 1.5 };
 const signout = { position: "fixed", bottom: "calc(env(safe-area-inset-bottom, 0px) + 12px)", left: 12, zIndex: 9999, width: 34, height: 34, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 15, fontFamily: "'DM Sans', sans-serif", color: "#b09070", background: "rgba(26,15,7,0.5)", border: "1px solid rgba(245,239,227,0.14)", borderRadius: 999, padding: 0, cursor: "pointer", backdropFilter: "blur(6px)", WebkitBackdropFilter: "blur(6px)", opacity: 0.7 };
 
+const staleBar = { position: "fixed", top: 0, left: 0, right: 0, zIndex: 10000, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", justifyContent: "center", padding: "10px 14px", background: "#8a3b12", color: "#fffdf8", fontSize: 13, fontFamily: "'DM Sans', sans-serif" };
+const staleBtn = { padding: "6px 12px", fontSize: 13, fontWeight: 600, borderRadius: 8, border: "none", background: "#fffdf8", color: "#8a3b12", cursor: "pointer" };
+
 export default function AuthGate() {
   const [session, setSession] = useState(null);
   const [ready, setReady] = useState(false);
@@ -34,6 +37,13 @@ export default function AuthGate() {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [stale, setStale] = useState(false);
+
+  useEffect(() => {
+    const on = (e) => setStale(!!(e.detail && e.detail.keys && e.detail.keys.length));
+    window.addEventListener("bakelab-stale", on);
+    return () => window.removeEventListener("bakelab-stale", on);
+  }, []);
 
   // not configured → tell the developer clearly
   if (!isConfigured) {
@@ -78,6 +88,13 @@ export default function AuthGate() {
   if (session && storageReady) {
     return (<>
       <App />
+      {stale && (
+        <div role="alert" style={staleBar}>
+          <span>Another device saved newer changes. Your latest edits here are not saved to the cloud yet.</span>
+          <button style={staleBtn} onClick={() => { window.storage.useCloud(); window.location.reload(); }}>Load newer copy</button>
+          <button style={{ ...staleBtn, background: "transparent", color: "#fffdf8", border: "1px solid rgba(255,253,248,.5)" }} onClick={async () => { await window.storage.keepMine(); }}>Keep mine</button>
+        </div>
+      )}
       <button style={signout} onClick={signOut} title={"Sign out — " + session.user.email} aria-label="Sign out">⎋</button>
     </>);
   }
