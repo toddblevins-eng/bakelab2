@@ -127,6 +127,7 @@ const proofInfo = (k) => PROOF_CONTAINERS.find((c) => c.key === k) || PROOF_CONT
 // ---- Equipment (shared by every run). A mixer is limited by the GROSS FLOUR in a mix; an oven holds a different number of each pan type. ----
 const DEFAULT_EQUIPMENT = {
   mixers: [{ id: "mx_spiral", name: "Large spiral mixer", flourKg: 0 }],
+  fridges: [{ id: "fr_walkin", name: "Walk-in fridge" }, { id: "fr_reachin", name: "Reach-in fridge" }],
   ovens: [
     { id: "ov_icombi", name: "Rational iCombi Pro", boule: 12, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 },
     { id: "ov_dutch4", name: "Dutch oven oven (holds 4)", boule: 4, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 },
@@ -137,7 +138,8 @@ const eqNum = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ?
 const cleanEquipment = (e) => {
   const mixers = (Array.isArray(e && e.mixers) ? e.mixers : []).filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Mixer"), flourKg: eqNum(x.flourKg) }));
   const ovens = (Array.isArray(e && e.ovens) ? e.ovens : []).filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Oven"), boule: Math.floor(eqNum(x.boule)), pullman1: Math.floor(eqNum(x.pullman1)), pullman2: Math.floor(eqNum(x.pullman2)), preheatMin: Number.isFinite(+x.preheatMin) && x.preheatMin !== "" && x.preheatMin !== null ? Math.max(0, Math.round(+x.preheatMin)) : 45, recoverMin: Number.isFinite(+x.recoverMin) && x.recoverMin !== "" && x.recoverMin !== null ? Math.max(0, Math.round(+x.recoverMin)) : 7 }));
-  return { mixers, ovens };
+  const fridges = Array.isArray(e && e.fridges) ? e.fridges.filter((x) => x && typeof x === "object" && x.id).map((x) => ({ id: String(x.id), name: String(x.name || "Refrigerator") })) : DEFAULT_EQUIPMENT.fridges.map((x) => ({ ...x }));
+  return { mixers, ovens, fridges };
 };
 // round and oval share the "boule" number; each Pullman size has its own
 const ovenKey = (shape) => (shape === "pullman1" || shape === "pullman2" ? shape : "boule");
@@ -752,8 +754,8 @@ function MixSheetForm({ L, tempUnit, onFit }) {
 // ---- Equipment tab: mixers (gross flour capacity) and ovens (loaves per load, by pan type) ----
 function EquipmentTab({ equipment, setEquipment }) {
   const [arm, setArm] = useState(null); // two taps to delete
-  const upd = (kind, id, patch) => setEquipment((e) => ({ ...e, [kind]: e[kind].map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
-  const add = (kind) => setEquipment((e) => ({ ...e, [kind]: [...e[kind], kind === "mixers" ? { id: uid(), name: "New mixer", flourKg: 0 } : { id: uid(), name: "New oven", boule: 0, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 }] }));
+  const upd = (kind, id, patch) => setEquipment((e) => ({ ...e, [kind]: (e[kind] || []).map((x) => (x.id === id ? { ...x, ...patch } : x)) }));
+  const add = (kind) => setEquipment((e) => ({ ...e, [kind]: [...(e[kind] || []), kind === "fridges" ? { id: uid(), name: "New refrigerator" } : kind === "mixers" ? { id: uid(), name: "New mixer", flourKg: 0 } : { id: uid(), name: "New oven", boule: 0, pullman1: 0, pullman2: 0, preheatMin: 45, recoverMin: 7 }] }));
   const del = (kind, id) => { if (arm !== id) { setArm(id); return; } setArm(null); setEquipment((e) => ({ ...e, [kind]: e[kind].filter((x) => x.id !== id) })); };
   const num = (v, set, step, ph) => <input type="number" inputMode="decimal" min="0" step={step || 1} placeholder={ph || "0"} value={v || ""} onChange={(e) => set(e.target.value === "" ? 0 : Math.max(0, Number(e.target.value) || 0))} />;
   const delBtn = (kind, id, f, label) => <button className={"eq-del" + (arm === id ? " armed" : "")} data-f={f} onClick={() => del(kind, id)}>{arm === id ? "Tap again to delete" : label}</button>;
@@ -792,6 +794,17 @@ function EquipmentTab({ equipment, setEquipment }) {
             </div>
           ))}
           <button className="bl-add" data-f="ovAdd" onClick={() => add("ovens")}>+ Add oven</button>
+        </section>
+        <section className="eq-col">
+          <h4 className="eq-sub">Refrigerators</h4>
+          {(equipment.fridges || []).map((f) => (
+            <div className="eq-card" key={f.id} data-k="fridgecard">
+              <div className="bl-field eq-name"><label>Name</label><input data-f="frName" value={f.name} onChange={(e) => upd("fridges", f.id, { name: e.target.value })} /></div>
+              <p className="eq-note">Appears in the Refrigerator log on Today. Past readings stay in the log if you delete it.</p>
+              {delBtn("fridges", f.id, "frDel", "Delete refrigerator")}
+            </div>
+          ))}
+          <button className="bl-add" data-f="frAdd" onClick={() => add("fridges")}>+ Add refrigerator</button>
         </section>
       </div>
     </div>
@@ -1033,6 +1046,7 @@ const DEFAULT_STARTER = {
   wholeCal: [ { whole: 0, hrs: 5 }, { whole: 25, hrs: 3.5 } ],
 };
 const DAYS_KEY = "bakelab-days-v1";
+const CUST_KEY = "bakelab-customers-v1"; // customers also live under their own key, so a settings save from an older build can never wipe them
 const LASTLOC_KEY = "bakelab-lastloc-v1"; // per-DEVICE (localStorage): where this device was last, so a home-screen launch reopens there
 const TAB_KEYS = ["plan", "orders", "prep", "levain", "build", "fold", "bake", "timers", "costs"];
 const HOME_TAB_KEYS = ["today", "bakedays", "shop", "recipes", "pantry", "equipment", "starter", "prefs"];
@@ -1073,55 +1087,105 @@ const cleanModules = (m) => { const o = { ...DEFAULT_MODULES }; if (m && typeof 
 
 // ---- Food Safety: one log per calendar day, kept on Today. Temperatures are stored in °C. ----
 const FS2_KEY = "bakelab-foodsafety-v2";
-const FS_RULES = { fridge: { kind: "temp", max: 4, label: "40°F or below" }, sani: { kind: "ppm", min: 100, max: 150, label: "Pass 100–150 ppm" }, dish: { min: 57.2, ppmMin: 100, ppmMax: 150, label: "135°F or above · 100–150 ppm" } };
-const fsItem = (label, kind) => ({ id: uid(), label, kind: kind || "temp", val: null, time: "" });
-const fsDefault = () => ({ fridge: [fsItem("Walk-in fridge"), fsItem("Reach-in fridge")], sani: [fsItem("Bottle 1", "ppm"), fsItem("Bottle 2", "ppm"), fsItem("Bottle 3", "ppm")], dish: [fsItem("Water", "temp"), fsItem("Sanitizer", "ppm")] });
-const fsNorm = (x) => { const d = fsDefault(); if (!x || typeof x !== "object") return d; const f = (a, dflt) => (Array.isArray(a) && a.length ? a.map((r) => ({ id: r.id || uid(), label: r.label || "", kind: r.kind === "ppm" ? "ppm" : "temp", val: typeof r.val === "number" ? r.val : null, time: r.time || "" })) : dflt); return { fridge: f(x.fridge, d.fridge), sani: f(x.sani, d.sani), dish: f(x.dish, d.dish) }; };
-const fsStatus = (grp, r) => {
-  if (r.val == null) return null;
-  if (grp === "fridge") return r.val <= FS_RULES.fridge.max ? { ok: true, t: "Pass" } : { ok: false, t: "Too warm" };
-  if (grp === "sani") return r.val < FS_RULES.sani.min ? { ok: false, t: "Too low" } : r.val > FS_RULES.sani.max ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
-  if (r.kind === "temp") return r.val >= FS_RULES.dish.min ? { ok: true, t: "Pass" } : { ok: false, t: "Too cool" };
-  return r.val < FS_RULES.dish.ppmMin ? { ok: false, t: "Too low" } : r.val > FS_RULES.dish.ppmMax ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
+const FS_RULES = { fridge: { minF: 32, maxF: 40 }, sani: { kind: "ppm", min: 100, max: 150, label: "Pass 100–150 ppm" }, dish: { min: 57.2, ppmMin: 100, ppmMax: 150, label: "135°F or above · 100–150 ppm" } };
+const fsItem = (label, kind) => ({ id: uid(), label, kind: kind || "temp", readings: [] });
+const fsDefault = () => ({ fridge: [], sani: [fsItem("Bottle 1", "ppm"), fsItem("Bottle 2", "ppm"), fsItem("Bottle 3", "ppm")], dish: [fsItem("Water", "temp"), fsItem("Sanitizer", "ppm")] });
+// Each item keeps every reading logged that day. Older logs held one val/time per item; that becomes the item's first reading.
+const fsReadings = (r) => (Array.isArray(r.readings) ? r.readings.filter((q) => q && typeof q === "object").map((q, i) => ({ id: q.id || (r.id || "x") + "_" + i, val: typeof q.val === "number" ? q.val : null, time: q.time || "" })) : (typeof r.val === "number" ? [{ id: (r.id || "x") + "_0", val: r.val, time: r.time || "" }] : []));
+const fsNormItem = (r) => ({ id: r.id || uid(), label: r.label || "", kind: r.kind === "ppm" ? "ppm" : "temp", readings: fsReadings(r) });
+// The fridge list comes from Equipment: one entry per refrigerator, readings matched by id (or by name for older logs).
+const fsNorm = (x, fridges) => {
+  const d = fsDefault(); const src = x && typeof x === "object" ? x : {};
+  const f = (a, dflt) => (Array.isArray(a) && a.length ? a.map(fsNormItem) : dflt);
+  const stored = Array.isArray(src.fridge) ? src.fridge.map(fsNormItem) : [];
+  const frs = Array.isArray(fridges) ? fridges : DEFAULT_EQUIPMENT.fridges;
+  const fridge = frs.map((fr) => { const m = stored.find((q) => q.id === fr.id) || stored.find((q) => q.label.trim().toLowerCase() === String(fr.name || "").trim().toLowerCase()); return { id: fr.id, label: fr.name, kind: "temp", readings: m ? m.readings : [] }; });
+  return { fridge, sani: f(src.sani, d.sani), dish: f(src.dish, d.dish) };
 };
-function FoodSafetyLog({ tempUnit, cToU, uToC }) {
+const fsHasReading = (day, g) => { const a = day && Array.isArray(day[g]) ? day[g] : []; return a.some((r) => (Array.isArray(r.readings) && r.readings.some((q) => q && typeof q.val === "number")) || typeof r.val === "number"); };
+const fsStatus = (grp, r, val) => {
+  const v = val === undefined ? r.val : val;
+  if (v == null) return null;
+  if (grp === "fridge") { const f = Math.round((v * 9 / 5 + 32) * 10) / 10; return f >= FS_RULES.fridge.maxF ? { ok: false, t: "Too warm" } : f <= FS_RULES.fridge.minF ? { ok: false, t: "Too cold" } : { ok: true, t: "Pass" }; }
+  if (grp === "sani") return v < FS_RULES.sani.min ? { ok: false, t: "Too low" } : v > FS_RULES.sani.max ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
+  if (r.kind === "temp") return v >= FS_RULES.dish.min ? { ok: true, t: "Pass" } : { ok: false, t: "Too cool" };
+  return v < FS_RULES.dish.ppmMin ? { ok: false, t: "Too low" } : v > FS_RULES.dish.ppmMax ? { ok: false, t: "Too high" } : { ok: true, t: "Pass" };
+};
+function FoodSafetyLog({ tempUnit, cToU, uToC, fridges }) {
   const today = todayISO();
   const [log, setLog] = useState(null);
+  const [focusId, setFocusId] = useState(null);
+  const wrapRef = useRef(null);
   useEffect(() => { let on = true; (async () => { let v = {}; try { const r = typeof window !== "undefined" && window.storage ? await window.storage.get(FS2_KEY) : null; if (r && r.value) v = JSON.parse(r.value) || {}; } catch (e) {} if (on) setLog(v && typeof v === "object" ? v : {}); })(); return () => { on = false; }; }, []);
+  useEffect(() => { if (!focusId || !wrapRef.current) return; const el = wrapRef.current.querySelector('[data-rid="' + focusId + '"] input'); if (el) { try { el.focus(); } catch (e) {} } setFocusId(null); }, [focusId, log]);
   if (!log) return null;
-  const cur = fsNorm(log[today]);
-  const save = (fn) => setLog((L) => { const n = { ...L, [today]: fn(fsNorm((L || {})[today])) }; try { if (window.storage) { const pr = window.storage.set(FS2_KEY, JSON.stringify(n)); Promise.resolve(pr).then(() => { try { window.dispatchEvent(new Event("bakelab-fs")); } catch (e) {} }); } } catch (e) {} return n; });
+  const cur = fsNorm(log[today], fridges);
+  const save = (fn) => setLog((L) => { const n = { ...L, [today]: fn(fsNorm((L || {})[today], fridges)) }; try { if (window.storage) { const pr = window.storage.set(FS2_KEY, JSON.stringify(n)); Promise.resolve(pr).then(() => { try { window.dispatchEvent(new Event("bakelab-fs")); } catch (e) {} }); } } catch (e) {} return n; });
   const nowT = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
   const patch = (grp, id, p) => save((c) => ({ ...c, [grp]: c[grp].map((r) => (r.id === id ? { ...r, ...p } : r)) }));
-  const setVal = (grp, r, raw) => { const empty = raw === "" || raw == null; const n = Number(raw); const isT = r.kind === "temp"; const v = empty || !isFinite(n) ? null : (isT ? uToC(n) : n); patch(grp, r.id, { val: v, time: v == null ? "" : (r.time || nowT()) }); };
-  const add = (grp, label, kind) => save((c) => ({ ...c, [grp]: [...c[grp], fsItem(label + " " + (c[grp].length + 1), kind)] }));
+  const patchRd = (grp, id, rid, p) => save((c) => ({ ...c, [grp]: c[grp].map((r) => (r.id !== id ? r : { ...r, readings: r.readings.map((q) => (q.id === rid ? { ...q, ...p } : q)) })) }));
+  const toStored = (r, raw) => { const empty = raw === "" || raw == null; const n = Number(raw); return empty || !isFinite(n) ? null : (r.kind === "temp" ? uToC(n) : n); };
+  const setVal = (grp, r, q, raw) => {
+    const v = toStored(r, raw);
+    if (q.virtual) { if (v == null) return; const rid = uid(); save((c) => ({ ...c, [grp]: c[grp].map((x) => (x.id !== r.id ? x : { ...x, readings: [...x.readings, { id: rid, val: v, time: nowT() }] })) })); setFocusId(rid); return; }
+    patchRd(grp, r.id, q.id, { val: v, time: v == null ? "" : (q.time || nowT()) });
+  };
+  const addReading = (grp, r) => {
+    const last = r.readings[r.readings.length - 1];
+    if (last && last.val == null) { setFocusId(last.id); return; }
+    const rid = uid(); save((c) => ({ ...c, [grp]: c[grp].map((x) => (x.id !== r.id ? x : { ...x, readings: [...x.readings, { id: rid, val: null, time: "" }] })) })); setFocusId(rid);
+  };
+  const delReading = (grp, r, q) => save((c) => ({ ...c, [grp]: c[grp].map((x) => (x.id !== r.id ? x : { ...x, readings: x.readings.filter((y) => y.id !== q.id) })) }));
+  const addBottle = () => save((c) => ({ ...c, sani: [...c.sani, fsItem("Bottle " + (c.sani.length + 1), "ppm")] }));
   const remove = (grp, id) => save((c) => ({ ...c, [grp]: c[grp].length > 1 ? c[grp].filter((r) => r.id !== id) : c[grp] }));
-  const card = (grp, title, rule, addLabel, addKind, addName) => (
+  const fU = (f) => (tempUnit === "F" ? f : Math.round(((f - 32) * 5 / 9) * 10) / 10);
+  const fridgeRule = "Above " + fU(FS_RULES.fridge.minF) + "°" + tempUnit + " and below " + fU(FS_RULES.fridge.maxF) + "°" + tempUnit;
+  const card = (grp, title, rule, opts) => (
     <div className="fs-card" data-k={"fs-" + grp} key={grp}>
       <div className="fs-hd"><b>{title}</b><span>{rule}</span></div>
+      {cur[grp].length === 0 && <p className="fs-none" data-k={"fs-none-" + grp}>No refrigerators yet. Add them in Library, Equipment.</p>}
       <div className="fs-grid">
         {cur[grp].map((r) => {
-          const st = fsStatus(grp, r), isT = r.kind === "temp";
-          const shown = r.val == null ? "" : (isT ? Math.round(cToU(r.val) * 10) / 10 : r.val);
+          const isT = r.kind === "temp";
+          const rows = r.readings.length ? r.readings : [{ id: "__new", val: null, time: "", virtual: true }];
+          const lastVal = [...r.readings].reverse().find((q) => q.val != null);
+          const tst = lastVal ? fsStatus(grp, r, lastVal.val) : null;
           return (
-            <div className={"fs-tile" + (st ? (st.ok ? " ok" : " bad") : " empty")} key={r.id}>
-              <input className="fs-lbl" aria-label="Name" value={r.label} placeholder="Name" onChange={(e) => patch(grp, r.id, { label: e.target.value })} />
-              <div className="fs-val"><input type="number" step="0.1" inputMode="decimal" aria-label={r.label + " reading"} placeholder="—" value={shown} onChange={(e) => setVal(grp, r, e.target.value)} /><span>{isT ? "°" + tempUnit : "ppm"}</span></div>
-              <div className="fs-meta">{st ? <span className={"fs-tag " + (st.ok ? "ok" : "bad")}>{st.ok ? "✓ " : "✗ "}{st.t}</span> : <span className="fs-tag none">Not logged</span>}{r.time && <em>{r.time}</em>}{cur[grp].length > 1 && <button className="fs-x" aria-label={"Remove " + r.label} onClick={() => remove(grp, r.id)}>×</button>}</div>
+            <div className={"fs-tile" + (tst ? (tst.ok ? " ok" : " bad") : " empty")} key={r.id} data-k="fs-tile">
+              <div className="fs-top">
+                {grp === "fridge" ? <b className="fs-name">{r.label}</b> : <input className="fs-lbl" aria-label="Name" value={r.label} placeholder="Name" onChange={(e) => patch(grp, r.id, { label: e.target.value })} />}
+                {grp !== "fridge" && cur[grp].length > 1 && !opts.noRemove && <button className="fs-x" aria-label={"Remove " + r.label} onClick={() => remove(grp, r.id)}>×</button>}
+              </div>
+              <div className="fs-rds">
+                {rows.map((q) => {
+                  const st = fsStatus(grp, r, q.val);
+                  const shown = q.val == null ? "" : (isT ? Math.round(cToU(q.val) * 10) / 10 : q.val);
+                  return (
+                    <div className="fs-rd" key={q.id} data-k="fs-rd" data-rid={q.id}>
+                      <em className="fs-t">{q.time || "--:--"}</em>
+                      <input type="number" step="0.1" inputMode="decimal" aria-label={r.label + " reading"} placeholder="—" value={shown} onChange={(e) => setVal(grp, r, q, e.target.value)} />
+                      <span className="fs-u">{isT ? "°" + tempUnit : "ppm"}</span>
+                      {st ? <span className={"fs-tag " + (st.ok ? "ok" : "bad")}>{st.ok ? "✓ " : "✗ "}{st.t}</span> : <span className="fs-tag none">Not logged</span>}
+                      {!q.virtual && <button className="fs-x sm" aria-label="Remove reading" data-f="fs-rdx" onClick={() => delReading(grp, r, q)}>×</button>}
+                    </div>
+                  );
+                })}
+              </div>
+              <button className="fs-addrd" data-f={"fs-addrd-" + grp} onClick={() => addReading(grp, r)}>+ Add reading</button>
             </div>
           );
         })}
+        {opts.plus && <button className="fs-plus" data-f={"fs-add-" + grp} aria-label={opts.plus} title={opts.plus} onClick={opts.onPlus}><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></button>}
       </div>
-      <button className="bl-add" data-f={"fs-add-" + grp} onClick={() => add(grp, addName, addKind)}>+ {addLabel}</button>
     </div>
   );
   return (
-    <div className="fs-wrap" data-k="foodsafety">
+    <div className="fs-wrap" data-k="foodsafety" ref={wrapRef}>
       <p className="eb bl-eb-sec">FOOD SAFETY</p>
-      {card("fridge", "Refrigerator log", FS_RULES.fridge.label, "Add fridge", "temp", "Fridge")}
-      {card("sani", "Sanitizer log", FS_RULES.sani.label, "Add bottle", "ppm", "Bottle")}
-      {card("dish", "Dishwasher log", FS_RULES.dish.label, "Add reading", "temp", "Reading")}
-      <p className="bl-note">A failed reading stays in the log. Log a new one once it is fixed. The time stamps itself when you enter a reading.</p>
+      {card("fridge", "Refrigerator log", fridgeRule, {})}
+      {card("sani", "Sanitizer log", FS_RULES.sani.label, { plus: "Add bottle", onPlus: addBottle })}
+      {card("dish", "Dishwasher log", FS_RULES.dish.label, { noRemove: true })}
+      <p className="bl-note">A failed reading stays in the log. Add a new reading once it is fixed. The time stamps itself when you enter a reading.</p>
     </div>
   );
 }
@@ -1846,7 +1910,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-08 z38"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-09 z41"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2404,7 +2468,7 @@ function AppInner() {
     c.scrollTo({ left: Math.max(0, target), behavior: "smooth" });
   }, [tab]);
   const goTab = (k) => { setTab(k); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
-  const [loaded, setLoaded] = useState(false);
+  const [loaded, setLoaded] = useState(false), [loadErr, setLoadErr] = useState(false), globalsRaw = useRef({});
   const [view, setView] = useState("home");
   useEffect(() => { setSheetTi(null); }, [tab, view]);
   const [days, setDays] = useState([]);
@@ -2422,7 +2486,8 @@ function AppInner() {
     setFeedMode(d.feedMode === "manual" ? "manual" : "auto");
     setLevComb(d.levComb && typeof d.levComb === "object" ? d.levComb : {});
     setOrders(Array.isArray(d.orders) ? d.orders.filter((o) => o && typeof o === "object").map((o) => ({ id: o.id || uid(), customer: String(o.customer || ""), bread: String(o.bread || ""), qty: Math.max(0, Math.floor(+o.qty || 0)), day: String(o.day || ""), time: String(o.time || ""), ...(o.src === "sheet" ? { src: "sheet" } : {}) })) : []);
-    setRemTimes(d.remTimes && typeof d.remTimes === "object" ? d.remTimes : null); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
+    setRemTimes(d.remTimes && typeof d.remTimes === "object" ? d.remTimes : null);
+    setWeighed(d.weighed && typeof d.weighed === "object" && !Array.isArray(d.weighed) ? Object.fromEntries(Object.entries(d.weighed).filter(([, v]) => v === true)) : {}); setBakeOutBy(typeof d.bakeOutBy === "string" && /^\d{1,2}:\d{2}/.test(d.bakeOutBy) ? d.bakeOutBy : "07:00");
     setPrepStatus(d.prepStatus && typeof d.prepStatus === "object" ? d.prepStatus : {});
     setBuySnap(Array.isArray(d.buySnap) ? d.buySnap : []);
     setPrepFilter("all"); setPrepShow("all");
@@ -2561,6 +2626,7 @@ function AppInner() {
           const g = await window.storage.get(GLOBALS_KEY);
           if (g && g.value) {
             const gc = JSON.parse(g.value);
+            if (gc && typeof gc === "object") globalsRaw.current = gc;
             if (Array.isArray(gc.coreRecipes) && gc.coreRecipes.every((x) => Array.isArray(x.flours))) setCoreRecipes(gc.coreRecipes);
             else if (Array.isArray(gc.library) && gc.library.every((x) => Array.isArray(x.flours))) setCoreRecipes(gc.library); // migrate
             if (Array.isArray(gc.remixes)) setRemixes(gc.remixes);
@@ -2568,7 +2634,9 @@ function AppInner() {
             if (REC_SORTS.some((x) => x[0] === gc.recSort)) setRecSort(gc.recSort);
             if (gc.reminders && typeof gc.reminders === "object") setRemCfg({ on: gc.reminders.on !== false, notify: !!gc.reminders.notify, saved: Array.isArray(gc.reminders.saved) ? gc.reminders.saved : [] });
             if (gc.remDone && typeof gc.remDone === "object") setRemDone(gc.remDone);
-            if (Array.isArray(gc.customers)) setCustomers(gc.customers.filter((c) => c && typeof c === "object" && c.id).map((c) => ({ id: String(c.id), name: String(c.name || ""), sheet: String(c.sheet || ""), time: String(c.time || ""), times: c.times && typeof c.times === "object" ? c.times : {} })));
+            let custSrc = gc.customers;
+            try { const cr = await window.storage.get(CUST_KEY); if (cr && cr.value) { const ca = JSON.parse(cr.value); if (Array.isArray(ca) && (ca.length || !Array.isArray(custSrc))) custSrc = ca; } } catch (e) {}
+            if (Array.isArray(custSrc)) setCustomers(custSrc.filter((c) => c && typeof c === "object" && c.id).map((c) => ({ id: String(c.id), name: String(c.name || ""), sheet: String(c.sheet || ""), time: String(c.time || ""), times: c.times && typeof c.times === "object" ? c.times : {} })));
             if (gc.orderSheet && typeof gc.orderSheet === "object") setOrderSheet({ url: String(gc.orderSheet.url || ""), stores: gc.orderSheet.stores && typeof gc.orderSheet.stores === "object" ? gc.orderSheet.stores : {}, rot: gc.orderSheet.rot && typeof gc.orderSheet.rot === "object" ? gc.orderSheet.rot : {} });
             if (Array.isArray(gc.extraStarters)) setExtraStarters(gc.extraStarters.filter((x) => x && typeof x === "object" && x.id));
             if (Array.isArray(gc.inocCal) && gc.inocCal.length === 2) setInocCal(gc.inocCal);
@@ -2624,13 +2692,13 @@ function AppInner() {
         } else {
           setDays([newDayEntry("My first run", defaultDay())]);
         }
-      } catch (e) { setDays([newDayEntry("Run", defaultDay())]); }
+      } catch (e) { setDays([newDayEntry("Run", defaultDay())]); setLoadErr(true); return; }
       setLoaded(true);
     })();
   }, []);
   // persist shared globals
   useEffect(() => { if (loaded && +starter.mHyd > 0 && +starter.refHyd !== +starter.mHyd) setStarter((s) => ({ ...s, refHyd: +s.mHyd })); }, [loaded, starter.mHyd, starter.refHyd]);
-  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, reminders: remCfg, remDone }); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, remCfg, remDone, loaded]);
+  useEffect(() => { if (!loaded) return; persist(GLOBALS_KEY, { ...globalsRaw.current, coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, reminders: remCfg, remDone }); persist(CUST_KEY, customers); }, [coreRecipes, remixes, ingredients, starter, extraStarters, inocCal, tempUnit, pantry, costSettings, equipment, modules, aiOn, orderSheet, customers, recSort, remCfg, remDone, loaded]);
   // a hidden module can never be the place the app opens on (a saved location, or a module switched off while open)
   useEffect(() => {
     if (!loaded) return;
@@ -2641,9 +2709,9 @@ function AppInner() {
   // autosave the open day's snapshot
   useEffect(() => {
     if (!loaded || view !== "editor" || !currentDayId) return;
-    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes };
+    const snap = { params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, weighed };
     setDays((ds) => { const nd = ds.map((d) => (d.id === currentDayId ? { ...d, name: dayName, date: dayDate, updatedAt: Date.now(), day: snap } : d)); persist(DAYS_KEY, nd); return nd; });
-  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, dayName, dayDate, currentDayId, view, loaded]);
+  }, [params, slots, maxBatch, ambientTemp, starterTemp, feedMode, feedTime, stagger, offsets, startTime, bakeDateTimes, retard, levBuffer, levBufferPct, levComb, prepStatus, buySnap, doughBuffer, doughBufferPct, rentalHours, rentalRate, soldLoaves, costLock, deduction, doneBatches, foodSafety, mixWaterTemp, calcInputs, helpChats, mixerId, ovenId, orders, bakeOutBy, remTimes, weighed, dayName, dayDate, currentDayId, view, loaded]);
 
   // remember where this device is (only after boot has restored, so we never overwrite the saved spot with defaults)
   useEffect(() => {
@@ -2881,7 +2949,7 @@ function AppInner() {
     return () => { on = false; window.removeEventListener("bakelab-fs", onEv); clearInterval(t); };
   }, [loaded]);
   const remRules = useMemo(() => mergeRemRules(remCfg.saved), [remCfg.saved]);
-  const remAll = useMemo(() => (!loaded || !remCfg.on || fsLog == null ? [] : buildReminders({ days, rules: remRules, remDone, fsDone: (dt, g) => { try { return fsNorm((fsLog || {})[dt])[g].some((r) => r.val != null); } catch (e) { return false; } }, now: nowTick })), [loaded, remCfg.on, days, remRules, remDone, fsLog, nowTick]);
+  const remAll = useMemo(() => (!loaded || !remCfg.on || fsLog == null ? [] : buildReminders({ days, rules: remRules, remDone, fsDone: (dt, g) => { try { return fsHasReading((fsLog || {})[dt], g); } catch (e) { return false; } }, now: nowTick })), [loaded, remCfg.on, days, remRules, remDone, fsLog, nowTick]);
   const remDue = useMemo(() => remAll.filter((r) => !r.done && r.due <= nowTick && nowTick - r.due <= REM_WINDOW), [remAll, nowTick]);
   const remSoon = useMemo(() => remAll.filter((r) => !r.done && r.due > nowTick && r.due - nowTick <= REM_AHEAD), [remAll, nowTick]);
   const remTabCount = (k) => remDue.filter((r) => r.runId === currentDayId && r.tab === k).length;
@@ -3274,6 +3342,7 @@ function AppInner() {
   return (
     <>
     <div className={"bl-root" + (navCollapsed ? " nav-c" : "") + (isDark ? " dark" : "")} data-theme={isDark ? "dark" : "light"} onFocusCapture={(e) => { const el = e.target; if (el && ((el.tagName === "INPUT" && (el.type === "text" || el.type === "number")) || el.tagName === "TEXTAREA")) { try { el.select(); } catch (err) {} } }}>
+      {loadErr && <div role="alert" data-k="loaderr" style={{ position: "fixed", top: 0, left: 0, right: 0, zIndex: 9999, padding: "10px 14px", background: "#8a3b12", color: "#fffdf8", fontSize: 13, textAlign: "center" }}>Couldn’t read your saved data, so nothing is being saved right now. Reload this page. Your stored data has not been touched.</div>}
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Hanken+Grotesk:wght@400;500;600;700&family=B612+Mono:wght@400;700&display=swap');
         /* B612 Mono sets its punctuation at the left of the cell ("7: 00a", "75. 9"). Colon, period, comma and degree come from a tiny DM Sans subset instead; every digit stays B612 Mono. */
@@ -3484,7 +3553,7 @@ function AppInner() {
         .eq-del{margin-left:auto;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;padding:8px 12px;border:1.5px solid var(--line);background:var(--white);color:var(--ink2);border-radius:8px;cursor:pointer;}
         .eq-del.armed{background:var(--alert);border-color:var(--alert);color:var(--on-ink);}
         .eq-head{margin-bottom:6px;} .eq-cols{display:grid;grid-template-columns:1fr;gap:4px 28px;align-items:start;}
-        @media (min-width:900px){.eq-cols{grid-template-columns:1fr 1fr;}}
+        @media (min-width:900px){.eq-cols{grid-template-columns:1fr 1fr;}} @media (min-width:1300px){.eq-cols{grid-template-columns:1fr 1fr 1fr;}}
         .eq-sub{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:14px 0 10px;}
         .eq-card{display:flex;flex-direction:column;align-items:stretch;gap:14px;border:1px solid var(--line);border-radius:18px;background:var(--cream);padding:18px;margin-bottom:14px;}
         .eq-card .bl-field,.eq-card .eq-name{width:100%;margin:0;} .eq-trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;} .eq-trio .bl-field label{min-height:2.6em;}
@@ -4337,6 +4406,13 @@ function AppInner() {
         .fs-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:auto;} .fs-meta em{font-style:normal;font-size:14px;color:var(--ink2);}
         .fs-tag{font-weight:700;font-size:14px;padding:2px 8px;border-radius:6px;} .fs-tag.ok{background:var(--good-bg);color:#1E4D38;} .fs-tag.bad{background:var(--alert-bg);color:#7C1D15;} .fs-tag.none{background:#F6EFE0;color:var(--ink2);}
         .fs-x{margin-left:auto;width:32px;height:32px;border:none;background:transparent;font-size:22px;color:var(--ink2);cursor:pointer;}
+        .fs-grid{grid-template-columns:repeat(auto-fill,minmax(250px,1fr));align-items:start;} .fs-none{margin:0;font-size:14px;color:var(--ink2);}
+        .fs-top{display:flex;align-items:center;gap:6px;} .fs-name{font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);min-height:28px;display:flex;align-items:center;flex:1;} .fs-top .fs-lbl{flex:1;} .fs-top .fs-x{margin-left:0;}
+        .fs-rds{display:flex;flex-direction:column;gap:4px;} .fs-rd{display:flex;align-items:center;gap:8px;flex-wrap:wrap;} .fs-rd .fs-t{font-style:normal;font-size:14px;color:var(--ink2);min-width:44px;font-variant-numeric:tabular-nums;}
+        .fs-rd input{width:76px;min-width:0;border:none;background:transparent;font:700 22px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;padding:0;min-height:36px;color:var(--ink);} .fs-u{font-size:14px;color:var(--ink2);}
+        .fs-x.sm{width:28px;height:28px;font-size:18px;margin-left:auto;}
+        .fs-addrd{margin-top:8px;align-self:flex-start;min-height:40px;padding:0 14px;border-radius:10px;border:1.5px solid var(--line);background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
+        .fs-plus{min-height:112px;border:1.5px dashed var(--ink2);border-radius:12px;background:transparent;color:var(--ink2);display:flex;align-items:center;justify-content:center;cursor:pointer;}
         @media (min-width:900px){ .bl-root .bl-tabs.bl-stepper{margin:0 -22px 22px;} .td-cols{flex-direction:row;align-items:flex-start;gap:28px;} .td-run{width:400px;flex:none;} }
 
         .bl-home-hd{border-bottom:none;padding-bottom:0;margin-bottom:8px;}
@@ -4614,7 +4690,7 @@ function AppInner() {
                       <div className="rm-row soon" key={r.key} data-k="remsoon"><span className="rm-dot" aria-hidden="true" /><div className="rm-tx"><b>{r.title}</b><small>{r.runName} · {remWhen(r.due, nowTick)}</small></div></div>))}
                   </div>}
                 </div>
-                <FoodSafetyLog tempUnit={tempUnit} cToU={cToU} uToC={uToC} />
+                <FoodSafetyLog tempUnit={tempUnit} cToU={cToU} uToC={uToC} fridges={equipment.fridges} />
               </div>
             </div>
           )}
