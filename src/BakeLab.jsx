@@ -581,12 +581,14 @@ function WhenSelect({ kind, value, def, folds, onChange }) {
 }
 
 // ---- Mix sheets: 4" x 6.5" portrait bench sheet per batch, one per Letter page with crop marks ----
-const MS_FORM = { w: 4, h: 6.5 }, MS_PAGE = { w: 8.5, h: 11 }, MS_PAGE2 = { w: 11, h: 8.5, gap: 1 }; // 2-up: Letter landscape, two sheets side by side with room for crop marks
+const MS_FORM = { w: 4, h: 6.5 }, MS_PAGE = { w: 8.5, h: 11 }, MS_PAGE2 = { w: 11, h: 8.5, gap: 0 }; // 2-up: Letter landscape, two sheets butted together so the middle is ONE cut line (one shared pair of crop marks)
 // Eight hairline ticks that sit just OUTSIDE the form's four corners, each extending an edge line, so cutting through matching ticks gives exactly 4" x 6.5".
-const cropMarkRects = (x, y, w, h, gap = 0.07, len = 0.28, th = 0.011) => {
+// opt.dropLeft leaves out this sheet's left-hand marks, and opt.dropRightH leaves out the sideways ticks on its right, because a neighbouring sheet butts up there and shares that cut line.
+const cropMarkRects = (x, y, w, h, gap = 0.07, len = 0.28, th = 0.011, opt = {}) => {
   const r = [];
   [[x, y, -1, -1], [x + w, y, 1, -1], [x, y + h, -1, 1], [x + w, y + h, 1, 1]].forEach(([cx, cy, sx, sy]) => {
-    r.push({ left: sx < 0 ? cx - gap - len : cx + gap, top: cy - th / 2, width: len, height: th });
+    if (sx < 0 && opt.dropLeft) return;
+    if (!(sx > 0 && opt.dropRightH)) r.push({ left: sx < 0 ? cx - gap - len : cx + gap, top: cy - th / 2, width: len, height: th });
     r.push({ left: cx - th / 2, top: sy < 0 ? cy - gap - len : cy + gap, width: th, height: len });
   });
   return r;
@@ -1949,7 +1951,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-10 z51"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-10 z52"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -6236,7 +6238,7 @@ function AppInner() {
             <button className="lpu-print" data-f="mixSheetPrint" disabled={shown.length === 0} onClick={() => window.print()}>Print / Save PDF</button>
             <button className="lpu-close" onClick={() => setMixSheetOpen(false)} aria-label="Close">×</button>
           </div>
-          <div className="label-print-hint">Set the print dialog to <b>100% scale</b>, <b>margins: None</b> on Letter paper{two ? " (the page prints landscape, two sheets across)" : ""}, and tick <b>Background graphics</b> so the dark badges print. Cut through the crop marks: each pair of matching ticks marks one edge of the 4&quot; × 6.5&quot; sheet.</div>
+          <div className="label-print-hint">Set the print dialog to <b>100% scale</b>, <b>margins: None</b> on Letter paper{two ? " (the page prints landscape, two sheets across)" : ""}, and tick <b>Background graphics</b> so the dark badges print. Cut through the crop marks: each pair of matching ticks marks one edge of the 4&quot; × 6.5&quot; sheet.{two ? " The two sheets touch, so the middle is a single cut." : ""}</div>
           <div className="label-copies">
             <span className="lcp-hd">Print</span>
             {all.map((L, i) => (
@@ -6260,7 +6262,7 @@ function AppInner() {
                 <div className="label-sheet ms-page" data-k="mspage" data-per={fxs.length} style={{ width: PG.w + "in", height: PG.h + "in", position: "relative" }}>
                   {grp.map((L, gi) => (
                     <React.Fragment key={L.n}>
-                      {cropMarkRects(fxs[gi], fy, MS_FORM.w, MS_FORM.h).map((m, mi) => <div className="ms-crop" key={mi} style={{ left: m.left + "in", top: m.top + "in", width: m.width + "in", height: m.height + "in" }} />)}
+                      {cropMarkRects(fxs[gi], fy, MS_FORM.w, MS_FORM.h, undefined, undefined, undefined, two && grp.length > 1 ? { dropLeft: gi === 1, dropRightH: gi === 0 } : {}).map((m, mi) => <div className="ms-crop" key={mi} style={{ left: m.left + "in", top: m.top + "in", width: m.width + "in", height: m.height + "in" }} />)}
                       <div data-k="msslot" style={{ position: "absolute", left: fxs[gi] + "in", top: fy + "in", width: MS_FORM.w + "in", height: MS_FORM.h + "in" }}>
                         <MixSheetForm L={L} tempUnit={tempUnit} onFit={onMixFit} />
                       </div>
