@@ -1951,7 +1951,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-10 z52"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-10 z53"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -5616,9 +5616,12 @@ function AppInner() {
         // Any mixes can be combined, as long as they use the same levain settings as the first one ticked.
         const tickState = (gi) => (!combSel.length || combSel.includes(gi) || sigAt(gi) === sigAt(combSel[0])) ? { ok: true } : { ok: false, why: "Different levain settings." };
         // Ticking a mix that is already combined ticks the whole group with it, so a third mix can be added to a pair.
-        const toggleTick = (gi) => { const ks = levKeysOf(levComb, plan.list.length), mem = ks[gi] ? ks.map((k, g) => (k === ks[gi] ? g : -1)).filter((g) => g >= 0) : [gi]; setCombSel((c) => (c.includes(gi) ? c.filter((x) => mem.indexOf(x) < 0) : [...c, ...mem.filter((x) => c.indexOf(x) < 0)])); };
-        const confirmComb = () => { if (combSel.length < 2) return; const id = "g:" + uid(); setLevComb((c) => { const k = levKeysOf(c, plan.list.length); combSel.forEach((g) => { k[g] = id; }); return levKeysToSave(k); }); setCombMode(false); setCombSel([]); };
-        const splitGroup = (items) => setLevComb((c) => { const k = levKeysOf(c, plan.list.length); items.forEach((x) => { k[x.gi] = null; }); return levKeysToSave(k); });
+        // A saved group id can outlive the mixes it was made for (plan or levain settings changed since). Only mixes that really share a build count as a group, so stale ids never tick strangers.
+        const sameBuild = (ks, gi) => (ks[gi] ? ks.map((k, g) => (k === ks[gi] && sigAt(g) === sigAt(gi) ? g : -1)).filter((g) => g >= 0) : [gi]);
+        const pruneComb = (c) => { const ks = levKeysOf(c, plan.list.length), out = ks.slice(); ks.forEach((k, g) => { if (k && sameBuild(ks, g).length < 2) out[g] = null; }); return levKeysToSave(out); };
+        const toggleTick = (gi) => { const ks = levKeysOf(levComb, plan.list.length), mem = sameBuild(ks, gi); setCombSel((c) => (c.includes(gi) ? c.filter((x) => mem.indexOf(x) < 0) : [...c, ...mem.filter((x) => c.indexOf(x) < 0)])); };
+        const confirmComb = () => { if (combSel.length < 2) return; const id = "g:" + uid(); setLevComb((c) => { const k = levKeysOf(c, plan.list.length); combSel.forEach((g) => { k[g] = id; }); return pruneComb(levKeysToSave(k)); }); setCombMode(false); setCombSel([]); };
+        const splitGroup = (items) => setLevComb((c) => { const k = levKeysOf(c, plan.list.length); items.forEach((x) => { k[x.gi] = null; }); return pruneComb(levKeysToSave(k)); });
         const cards = [];
         levainPlan.builds.forEach((bd, bi) => {
           const inner = bd.items.slice().sort((a, b) => a.gi - b.gi).map((it) => {
@@ -5654,7 +5657,7 @@ function AppInner() {
                     <button type="button" className="lv-cbtn go" data-f="comb-confirm" disabled={combSel.length < 2} onClick={confirmComb}>Combine {combSel.length >= 2 ? combSel.length + " mixes" : ""}</button>
                     <button type="button" className="lv-cbtn" data-f="comb-cancel" onClick={() => { setCombMode(false); setCombSel([]); }}>Cancel</button>
                   </div>
-                ) : <button type="button" className="lv-cbtn start" data-f="comb-start" onClick={() => { setCombMode(true); setCombSel([]); }}>Combine</button>)}
+                ) : <button type="button" className="lv-cbtn start" data-f="comb-start" onClick={() => { setCombMode(true); setCombSel([]); setLevComb((c) => pruneComb(c)); }}>Combine</button>)}
                 {cards}
               </div>
               <div className="lv-right">
