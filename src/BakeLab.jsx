@@ -1951,7 +1951,9 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-10 z53"; // bump on every delivery: it is shown in the header so the running build is never a guess
+// The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
+const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
+const BUILD_ID = "2026-12-10 z54"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -5675,7 +5677,9 @@ function AppInner() {
                       </label>
                       <div className="lv-rows lmix">
                         <div className="lv-r ing"><span>{types[bd.ti].levSeedName || "Mature starter"}</span><span>{fmtG(bd.seedL)} g</span></div>
-                        <div className="lv-r ing"><span>Flour</span><span>{fmtG(bd.flourL)} g</span></div>
+                        {(() => { const t0 = types[bd.ti], own = !(bd.sugarL > 0) && !(t0.levSeedName && t0.levSeedName !== starter.name); if (!own) return <div className="lv-r ing"><span>Flour</span><span>{fmtG(bd.flourL)} g</span></div>;
+                          const tot = LEV_FLOUR_MIX.reduce((a, x) => a + x.p, 0); let left = Math.round(bd.flourL);
+                          return LEV_FLOUR_MIX.map((x, k) => { const g = k === LEV_FLOUR_MIX.length - 1 ? left : Math.round(bd.flourL * x.p / tot); left -= g; return <div className="lv-r ing" data-k="levflour" key={x.name}><span>{x.name}<small style={{ opacity: .55, fontSize: ".85em" }}> · {x.p} part{x.p === 1 ? "" : "s"}</small></span><span>{fmtG(g)} g</span></div>; }); })()}
                         <div className="lv-r ing"><span>Water</span><span>{fmtG(bd.waterL)} g</span></div>
                         {bd.sugarL > 0 && <div className="lv-r ing" data-k="levsugarrow"><span>{bd.sugarName}</span><span>{fmtG(bd.sugarL)} g</span></div>}
                         <div className="lv-r" data-k="levfinish"><span>Finished levain</span><b>{Math.round(bd.finishHyd * 10) / 10}% (seed {bd.seedHyd}%)</b></div>
