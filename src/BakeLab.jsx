@@ -1446,6 +1446,26 @@ function RemindersPrefs({ remCfg, setRemCfg, remRules, askNotif }) {
     </div>
   );
 }
+// Full screen: iPhone browsers can't do it, and iPad browsers only sometimes can. Installed to the Home Screen the app always runs full screen, so that is the main route.
+function FullScreenPref() {
+  const doc = typeof document !== "undefined" ? document : null;
+  const standalone = () => { try { return !!(typeof navigator !== "undefined" && navigator.standalone) || (typeof window !== "undefined" && window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches)); } catch (e) { return false; } };
+  const fsEl = () => (doc ? doc.fullscreenElement || doc.webkitFullscreenElement || null : null);
+  const [on, setOn] = useState(!!fsEl());
+  useEffect(() => { if (!doc) return; const h = () => setOn(!!fsEl()); doc.addEventListener("fullscreenchange", h); doc.addEventListener("webkitfullscreenchange", h); return () => { doc.removeEventListener("fullscreenchange", h); doc.removeEventListener("webkitfullscreenchange", h); }; }, []);
+  const root = doc && doc.documentElement;
+  const canFs = !!(doc && root && (root.requestFullscreen || root.webkitRequestFullscreen) && (doc.fullscreenEnabled || doc.webkitFullscreenEnabled));
+  const toggle = () => { try { if (fsEl()) { (doc.exitFullscreen || doc.webkitExitFullscreen).call(doc); } else { (root.requestFullscreen || root.webkitRequestFullscreen).call(root); } } catch (e) {} };
+  const installed = standalone();
+  return (
+    <div className="pf2-card pf2-pad" data-k="fullscreen">
+      <div className="pf2-txt"><b>Full screen</b><small>{installed ? "Running full screen as an installed app." : "Hide the browser bars, like a kiosk."}</small></div>
+      {!installed && canFs && <button type="button" className="pf2-btn" data-f="fullscreen" onClick={toggle}>{on ? "Exit full screen" : "Enter full screen"}</button>}
+      {!installed && <p className="pf2-note" data-k="fs-install">{canFs ? "On iPhone this button won't appear. " : "This browser can't go full screen on its own. "}The reliable way on iPhone and iPad: tap Share, then <b>Add to Home Screen</b>, and open BakeLab from that icon. It then runs with no browser bars at all.</p>}
+    </div>
+  );
+}
+
 function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
   const toggle = (m) => setModules((cur) => cleanModules({ ...cur, [m.key]: !cur[m.key] }));
   const idx = tempUnit === "F" ? 0 : 1;
@@ -1468,6 +1488,8 @@ function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, 
         <RemindersPrefs remCfg={remCfg} setRemCfg={setRemCfg} remRules={remRules} askNotif={askNotif} />
       </div>
       <div className="pf2-col pf2-side">
+        <p className="eb bl-eb-sec">SCREEN</p>
+        <FullScreenPref />
         <p className="eb bl-eb-sec">UNITS</p>
         <div className="pf2-card pf2-pad">
           <div className="pf2-txt"><b>Temperature</b><small>Used on every screen</small></div>
@@ -1927,7 +1949,7 @@ const levKeysOf = (c, N) => {
   return k;
 };
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
-const BUILD_ID = "2026-12-09 z47"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-10 z51"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -4127,7 +4149,9 @@ function AppInner() {
         .rm-rules{padding:6px 16px 14px;} .rm-rule{padding:10px 0;border-top:var(--bw1,1px) solid var(--line-s,var(--line));} .rm-rule:first-child{border-top:none;} .rm-rule.off .pf2-txt{opacity:.55;} .rm-rule-hd{display:flex;align-items:center;gap:12px;} .rm-rule-hd .pf2-txt{flex:1;min-width:0;} .rm-edit{flex:none;background:none;border:none;color:var(--crust2);font:600 14px var(--f-body);text-decoration:underline;cursor:pointer;padding:6px;}
         .rm-rule-ed{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;padding:12px 0 4px;} .rm-rule-ed .bl-field{margin:0;min-width:120px;} .rm-anch{display:flex;gap:6px;flex-wrap:wrap;width:100%;} .rm-anch button{height:36px;padding:0 12px;border:var(--bw1,1px) solid var(--ink2);border-radius:var(--rp,18px);background:transparent;color:var(--ink);font:600 14px var(--f-body);cursor:pointer;} .rm-anch button.on{background:var(--chrome);color:var(--chrome-t);} .rm-del{height:36px;padding:0 12px;border:var(--bw1,1px) solid var(--alert);border-radius:10px;background:transparent;color:var(--alert);font:600 14px var(--f-body);cursor:pointer;}
         .ord-tobake{margin-bottom:16px;} .ord-panel h3{margin:0 0 6px;} .ord-note{margin:0 0 12px;font-size:14px;line-height:1.45;color:var(--ink2);} .ord-rows{display:flex;flex-direction:column;gap:10px;margin-bottom:12px;}
-        .ord-row{display:grid;grid-template-columns:minmax(150px,1.3fr) minmax(150px,1.3fr) 90px 170px 160px 52px;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-row .bl-field{margin:0;min-width:0;} .ord-row input,.ord-row select{width:100%;box-sizing:border-box;}
+        .ord-row{display:grid;grid-template-columns:minmax(130px,1.3fr) minmax(130px,1.3fr) 84px minmax(150px,170px) minmax(130px,160px) 52px;gap:10px;align-items:end;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--paper);} .ord-row .bl-field{margin:0;min-width:0;} .ord-row input,.ord-row select{width:100%;box-sizing:border-box;}
+        .ord-row input[type=date],.ord-row input[type=time]{min-width:0;height:52px;min-height:52px;box-sizing:border-box;-webkit-appearance:none;appearance:none;display:block;} .ord-row input[type=date]::-webkit-date-and-time-value{text-align:left;min-height:1.2em;}
+        @media (min-width:901px) and (max-width:1240px){.ord-row{grid-template-columns:repeat(6,minmax(0,1fr));} .ord-row>:nth-child(1),.ord-row>:nth-child(2){grid-column:span 3;} .ord-row>:nth-child(3){grid-column:span 1;} .ord-row>:nth-child(4),.ord-row>:nth-child(5){grid-column:span 2;} .ord-row>.ord-x{grid-column:span 1;}}
         .ord-x{height:52px;border:1px solid var(--line);border-radius:12px;background:var(--cream);color:var(--ink2);font-size:22px;cursor:pointer;}
         @media (max-width:900px){.ord-row{grid-template-columns:1fr 1fr;} .ord-c,.ord-b{grid-column:1/-1;} .ord-x{grid-column:1/-1;}}
         .ord-tally{margin-top:16px;} .ord-chips{display:flex;flex-wrap:wrap;gap:8px;} .ord-chip{padding:10px 14px;border-radius:999px;background:var(--paper2);font-size:16px;} .ord-chip b{font-size:18px;} .ord-chip.tot{background:var(--ink);color:var(--on-ink);}
@@ -4461,6 +4485,7 @@ function AppInner() {
 
         .pf2{display:flex;flex-direction:column;gap:18px;} .pf2-col{display:flex;flex-direction:column;gap:12px;min-width:0;}
         .pf2-note{margin:-4px 0 0;font-size:14px;line-height:20px;color:var(--ink2);}
+        .pf2-btn{margin:10px 0 0;min-height:48px;padding:0 18px;border-radius:12px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} [data-k=fullscreen] .pf2-note{margin:10px 0 0;}
         .pf2-card{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:4px 16px;display:flex;flex-direction:column;} .pf2-card.pf2-pad{padding:14px 16px;gap:10px;}
         .pf2-row{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:72px;border-top:1px solid var(--line-s);cursor:pointer;} .pf2-row:first-child{border-top:none;} .pf2-row.dis{opacity:.55;cursor:not-allowed;}
         .pf2-txt b{display:block;font-size:16px;line-height:22px;} .pf2-txt small{display:block;font-size:14px;line-height:20px;color:var(--ink2);}
@@ -4474,7 +4499,7 @@ function AppInner() {
         .bl-levain2{display:flex;flex-direction:column;gap:14px;} .lv-cols{display:flex;flex-direction:column;gap:18px;} .lv-left,.lv-right{display:flex;flex-direction:column;gap:12px;min-width:0;}
         .lv-hint{margin:0;font-size:14px;line-height:20px;color:var(--ink2);}
         .lv-mix{background:var(--cream);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;}
-        .lv-top{display:flex;align-items:center;gap:8px;} .lv-top b{font-size:18px;line-height:24px;} .lv-tag{height:24px;padding:0 8px;border-radius:6px;background:var(--paper2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;}
+        .lv-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;} .lv-top b,.lv-tag{min-width:0;max-width:100%;overflow-wrap:anywhere;} .lv-tag{height:auto !important;min-height:24px;padding-top:2px;padding-bottom:2px;white-space:normal;text-align:left;} .lv-top b{font-size:18px;line-height:24px;} .lv-tag{height:24px;padding:0 8px;border-radius:6px;background:var(--paper2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;}
         .lv-sub{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;color:var(--ink2);} .lv-sub b{font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums;}
         .lv-sel{display:flex;flex-direction:column;gap:6px;font-size:14px;font-weight:600;} .lv-sel select{height:52px;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);padding:0 14px;font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);}
         .lv-combbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;} .lv-combbar>span{flex:1 1 200px;font-size:14px;color:var(--ink2);} .lv-cbtn{height:52px;min-width:52px;padding:0 20px;border-radius:14px;border:1.5px solid var(--ink2);background:var(--white);color:var(--ink);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .lv-cbtn.go{background:var(--ink);color:var(--on-ink);border-color:var(--ink);} .lv-cbtn[disabled]{opacity:.4;cursor:default;} .lv-cbtn.start{align-self:flex-start;}
@@ -4488,6 +4513,7 @@ function AppInner() {
         .shop2{display:flex;flex-direction:column;gap:12px;} .shop-seg{max-width:360px;margin:0 0 6px;} .shop-main{display:flex;flex-direction:column;gap:14px;max-width:720px;}
         .shop-sub{display:block;font-style:normal;font-size:14px;font-weight:500;color:var(--ink2);}
         .mx-prog{background:var(--cream);border:1.5px solid var(--line);border-radius:16px;padding:14px 16px;margin-bottom:12px;position:relative;}
+        .mx-body>*,.mx-col-l,.mx-col-r,.mx-card{min-width:0;} .mx-prog-top span,.mx-card h2,.mx-card h3,.mx-card .mx-nm,.mx-row,.mx-row *{overflow-wrap:anywhere;}
         .mx-prog-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;} .mx-prog-top b{font-size:18px;font-weight:700;color:var(--ink);} .mx-prog-top span{font-size:14px;color:var(--ink2);}
         .mx-bar{height:10px;border-radius:99px;background:var(--paper2);margin-top:10px;overflow:hidden;} .mx-bar i{display:block;height:100%;background:var(--good);border-radius:99px;transition:width .2s;}
         .mx-reset{margin-top:10px;border:none;background:none;color:var(--crust);font:700 14px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;padding:6px 0;min-height:36px;}
@@ -4502,6 +4528,8 @@ function AppInner() {
         .mx-hd h2{font:600 26px 'Fraunces',serif;margin:0;color:var(--ink);} .mx-sub{display:block;font-size:14px;color:var(--ink2);margin-top:4px;}
         .mx-cells{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0;} .mx-cells div{background:var(--paper2);border-radius:12px;padding:8px 10px;} .mx-cells small{display:block;font-size:14px;color:var(--ink2);} .mx-cells b{font:700 20px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;}
         .mx-card .bl-scald-call{background:#F6E4C3;border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.4;color:var(--ink);margin-bottom:10px;}
+        .bl-root.dark .mx-card .bl-scald-call{background:#3A2E1D;border-color:#6A5838;color:var(--ink);} .bl-root.dark .bl-scald-call{color:var(--ink);}
+        html:has(.bl-root.dark),body:has(.bl-root.dark){background:#16120E;}
         .mx-card .ing{display:flex;align-items:center;gap:14px;min-height:64px;padding:8px 0;border-bottom:1px solid var(--line);font-size:16px;}
         .mx-card .ing .nm{flex:1;font-weight:700;font-size:17px;color:var(--ink);} .mx-card .ing .g{text-align:right;font:700 22px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums;} .mx-card .ing .g em{display:block;font:500 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);font-style:normal;}
         .mx-card .ing.on .nm,.mx-card .ing.on .g{opacity:.55;}
@@ -4511,11 +4539,11 @@ function AppInner() {
         .mx-card .bl-helpbtn{width:100%;min-height:52px;border:1.5px solid var(--ink);border-radius:14px;background:var(--cream);font:600 16px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
         .mx-built{display:flex;align-items:center;gap:14px;background:var(--paper2);border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;min-height:64px;} .mx-built .mx-bn{flex:1;display:flex;flex-direction:column;} .mx-built b{font-size:17px;} .mx-built small{font-size:14px;color:var(--ink2);} .mx-undo{border:none;background:none;color:var(--crust);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;min-height:48px;padding:0 6px;}
         .mx-row{display:flex;align-items:center;justify-content:space-between;text-align:left;min-height:64px;padding:10px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);color:var(--ink);cursor:pointer;font-family:'Hanken Grotesk',system-ui,sans-serif;} .mx-row b{display:block;font-size:16px;} .mx-row small{font-size:14px;color:var(--ink2);} .mx-row i{font-style:normal;font-size:22px;color:var(--ink2);}
-        .mx-others{display:flex;flex-wrap:wrap;gap:8px;align-items:center;} .mx-others .mx-lab{margin:0 4px 0 0;} .mx-other{min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);background:var(--cream);font:600 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
+        .mx-others{display:flex;flex-wrap:wrap;gap:8px;align-items:center;} .mx-other{max-width:100%;min-width:0;padding-top:8px;padding-bottom:8px;border-radius:22px;text-align:left;overflow-wrap:anywhere;} .mx-others .mx-lab{margin:0 4px 0 0;} .mx-other{min-height:44px;padding:0 14px;border-radius:99px;border:1.5px solid var(--line);background:var(--cream);font:600 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
         .mx-donebar{position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
         .mx-donebar .bl-donebtn{width:100%;height:56px;border:none;border-radius:16px;background:var(--good);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
         @media (min-width:900px){
-          .mx-body{display:grid;grid-template-columns:minmax(300px,380px) 1fr;column-gap:28px;align-items:start;padding-bottom:40px;grid-auto-rows:min-content;} .mx-body>.mx-prog,.mx-body>.mx-chips,.mx-body>.bl-awake-note,.mx-body>.mx-col-l{grid-column:1;} .mx-body>.mx-col-r{grid-column:2;grid-row:1 / span 5;}
+          .mx-body{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);column-gap:28px;align-items:start;padding-bottom:40px;grid-auto-rows:min-content;} .mx-body>.mx-prog,.mx-body>.mx-chips,.mx-body>.bl-awake-note,.mx-body>.mx-col-l{grid-column:1;} .mx-body>.mx-col-r{grid-column:2;grid-row:1 / span 5;}
           .mx-donebar{position:static;background:none;padding:14px 0 0;} .mx-donebar .bl-donebtn{width:auto;padding:0 28px;}
         }
         .rc-wrap{display:block;} .rc-wrap .rc-pane{display:none;} .rc-wrap.rc-editing .rc-list{display:none;} .rc-wrap.rc-editing .rc-pane{display:block;} .rc-wrap .rc-empty{display:none;}
@@ -4632,7 +4660,8 @@ function AppInner() {
         .bl-dnav{position:fixed;left:0;right:0;bottom:0;height:64px;background:var(--cream);border-top:1px solid var(--line);display:flex;z-index:95;padding-bottom:env(safe-area-inset-bottom);box-sizing:content-box;}
         .bl-dnav .dn-brand,.bl-dnav .dn-spacer,.bl-dnav .dn-pref{display:none;}
         .bl-dnav .dn{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;}
-        .bl-dnav .dn.on{color:var(--crust);font-weight:700;}
+        .bl-dnav .dn.on{color:var(--crust);font-weight:700;} .bl-dnav .dn-s{display:none;}
+        @media (max-width:899px){.bl-dnav .dn-pref.dn-prefs{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:none;background:transparent;font:600 14px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink2);cursor:pointer;} .bl-dnav .dn-pref.dn-prefs.on{color:var(--crust);font-weight:700;} .bl-dnav .dn-prefs .dn-l{display:none;} .bl-dnav .dn-prefs .dn-s{display:inline;}}
         @media (min-width:900px){
           .bl-root{padding-left:217px;padding-bottom:40px;}
           .bl-dnav{top:0;bottom:0;right:auto;width:195px;height:auto;flex-direction:column;justify-content:flex-start;border-top:none;border-right:1px solid var(--line);padding:24px 16px;gap:6px;box-sizing:border-box;}
@@ -6126,7 +6155,7 @@ function AppInner() {
       ))}
       <div className="dn-spacer" />
       <button className="dn-pref dn-theme" data-f="theme-toggle" data-tip={isDark ? "Light mode" : "Dark mode"} aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"} aria-pressed={isDark} onClick={toggleTheme}>{isDark ? SUN_ICON : MOON_ICON}<span className="dn-l">{isDark ? "Light mode" : "Dark mode"}</span></button>
-      <button className={"dn-pref" + (view === "home" && homeTab === "prefs" ? " on" : "")} data-f="dest-prefs" data-tip="Preferences" aria-label="Preferences" onClick={() => railGo("prefs")}>{GEAR_ICON}<span className="dn-l">Preferences</span></button>
+      <button className={"dn-pref dn-prefs" + (view === "home" && homeTab === "prefs" ? " on" : "")} data-f="dest-prefs" data-tip="Preferences" aria-label="Preferences" onClick={() => railGo("prefs")}>{GEAR_ICON}<span className="dn-l">Preferences</span><span className="dn-s">Prefs</span></button>
       <button className="dn-pref dn-collapse" data-f="nav-collapse" data-tip={navCollapsed ? "Expand menu" : "Collapse menu"} aria-label={navCollapsed ? "Expand menu" : "Collapse menu"} aria-pressed={navCollapsed} onClick={toggleNav}>
         <svg width="24" height="24" viewBox="-1 -1 26 26" fill="none" stroke="currentColor" strokeWidth="2.17" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M9 4v16" /><path d={navCollapsed ? "M14 9l3 3-3 3" : "M17 9l-3 3 3 3"} /></svg><span className="dn-l">Collapse</span>
       </button>
