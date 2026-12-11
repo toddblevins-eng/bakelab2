@@ -38,6 +38,7 @@ export default function AuthGate() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [stale, setStale] = useState(false);
+  const [code, setCode] = useState("");
 
   useEffect(() => {
     const on = (e) => setStale(!!(e.detail && e.detail.keys && e.detail.keys.length));
@@ -79,6 +80,14 @@ export default function AuthGate() {
     if (error) setError(error.message); else setSent(true);
   };
 
+  // Sign in without leaving this window: type the 6-digit code from the same email. The link still works too.
+  const verifyCode = async () => {
+    setError(""); setBusy(true);
+    const { error } = await supabase.auth.verifyOtp({ email: email.trim(), token: code.replace(/\s+/g, ""), type: "email" });
+    setBusy(false);
+    if (error) setError(/expired|invalid/i.test(error.message) ? "That code didn't work. Check the newest email, or send a new one." : error.message);
+  };
+
   const signOut = async () => { await supabase.auth.signOut(); setSent(false); setEmail(""); };
 
   if (!ready) {
@@ -108,15 +117,18 @@ export default function AuthGate() {
         {sent ? (
           <div>
             <div style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>Check your email</div>
-            <div style={sub}>We sent a sign-in link to <b>{email}</b>. Open it on this device to continue.</div>
-            <button style={{ ...button, background: "transparent", border: "1.5px solid rgba(245,239,227,0.2)", color: "#b09070" }} onClick={() => setSent(false)}>Use a different email</button>
+            <div style={sub}>We sent a sign-in email to <b>{email}</b>. Type the code from it here, or tap the link in it.</div>
+            <input style={{ ...input, letterSpacing: "0.3em", textAlign: "center", fontSize: 22 }} inputMode="numeric" autoComplete="one-time-code" maxLength={10} placeholder="Code" aria-label="Sign-in code" value={code} onChange={(e) => setCode(e.target.value.replace(/[^0-9]/g, ""))} onKeyDown={(e) => { if (e.key === "Enter" && code.length >= 6) verifyCode(); }} />
+            <button style={button} disabled={busy || code.length < 6} onClick={verifyCode}>{busy ? "Checking…" : "Sign in"}</button>
+            {error && <div style={{ ...note, color: "#e09a8a" }}>{error}</div>}
+            <button style={{ ...button, background: "transparent", border: "1.5px solid rgba(245,239,227,0.2)", color: "#b09070" }} onClick={() => { setSent(false); setCode(""); setError(""); }}>Use a different email</button>
           </div>
         ) : (
           <div>
             <input style={input} type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && email.includes("@")) sendLink(); }} />
-            <button style={button} disabled={busy || !email.includes("@")} onClick={sendLink}>{busy ? "Sending…" : "Email me a sign-in link"}</button>
+            <button style={button} disabled={busy || !email.includes("@")} onClick={sendLink}>{busy ? "Sending…" : "Email me a sign-in code"}</button>
             {error && <div style={{ ...note, color: "#e09a8a" }}>{error}</div>}
-            <div style={note}>No password — we email you a one-tap link each time you need to sign in on a new device.</div>
+            <div style={note}>No password — we email you a sign-in code each time you need to sign in on a new device.</div>
           </div>
         )}
       </div>
