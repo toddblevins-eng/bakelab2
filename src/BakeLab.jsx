@@ -1950,7 +1950,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z61"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z62"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -3733,10 +3733,12 @@ function AppInner() {
         .bl-recipe-card .brc-del{position:absolute;top:9px;right:9px;width:24px;height:24px;border:none;background:transparent;color:var(--chrome-m);font-size:15px;cursor:pointer;border-radius:4px;}
         .bl-recipe-card .brc-del:hover{background:rgba(255,100,100,.2);color:#fca5a5;}
         .bl-helpbtn{width:100%;margin-top:10px;padding:11px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:var(--white);border:1.5px solid var(--crust);border-radius:9px;cursor:pointer;}
-        .help-overlay{--cream:var(--tint);--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);position:fixed;inset:0;z-index:300;background:rgba(26,15,7,.5);display:flex;align-items:flex-end;justify-content:center;}
+        .help-overlay{--tint:#FFFDF8;--white:#FFFFFF;--cream:#FFFDF8;--ink:#241508;--ink2:#7a5a3a;--line:#d4c4a8;--crust:#b5651d;--crust2:#8a4a14;font-family:'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);position:fixed;inset:0;z-index:300;background:rgba(26,15,7,.5);display:flex;align-items:flex-end;justify-content:center;}
         .help-sheet{width:100%;max-width:680px;height:min(90vh,780px);background:var(--cream);border-radius:16px 16px 0 0;display:flex;flex-direction:column;box-shadow:0 -8px 40px rgba(0,0,0,.3);overflow:hidden;}
+        /* the overlay sits outside .bl-root, so it carries its own palette (light and dark) */
+        html:has(.bl-root.dark) .help-overlay{--tint:#2A2219;--white:#2A2219;--cream:#211B15;--ink:#F3ECDF;--ink2:#BDB09E;--line:#3B3228;--crust:#D08A4F;--crust2:#E3A06A;}
         @media (min-width:760px){.help-overlay{align-items:center;}.help-sheet{border-radius:16px;height:min(82vh,740px);}}
-        .help-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#2a1c10;color:var(--tint);}
+        .help-hd{display:flex;align-items:center;gap:8px;padding:12px 14px;background:#2a1c10;color:#FFFDF8;}
         .help-title{flex:1;min-width:0;display:flex;flex-direction:column;}
         .help-title b{font-family:'Fraunces',serif;font-size:17px;}
         .help-title span{font-family:'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;font-size:14px;opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -4905,15 +4907,15 @@ function AppInner() {
         .bl-root.dark .rc-stats{background:var(--cream);color:var(--ink);border:1px solid var(--line);}
         @media print{.bl-root.dark{--paper:#F5F0E6;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--good:#2D6A4F;--good-bg:#DDEBE3;--alert:#A3261C;--alert-bg:#F6DDD9;--crust:#8A4B1F;--paper-0:rgba(245,240,230,0);background:#fff;color:#1F1A15;}}
         /* AI buttons: one shared look (clay gradient + spark) so they read as Claude, apart from the app's ink buttons */
-        .bl-root button.ai-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;margin:0;min-height:44px;padding:0 18px;border:none;border-radius:12px;background:linear-gradient(135deg,#DE7A57 0%,#B8502E 100%);color:#fff;font:700 15px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.01em;box-shadow:0 1px 0 rgba(255,255,255,.28) inset,0 2px 6px rgba(184,80,46,.28);cursor:pointer;white-space:nowrap;}
-        .bl-root button.ai-btn .ai-ic{flex:none}
-        .bl-root button.ai-btn:hover:not(:disabled){background:linear-gradient(135deg,#E5865F 0%,#C45A36 100%);color:#fff;filter:none}
-        .bl-root button.ai-btn:focus-visible{outline:3px solid #F3B79F;outline-offset:2px}
-        .bl-root button.ai-btn:disabled{opacity:.5;cursor:default;box-shadow:none}
-        .bl-root button.ai-btn.rc-aibtn{margin-left:auto;flex:none}
-        .bl-root button.ai-btn.brc-ai-btn{min-height:36px;padding:0 14px;font-size:14px;border-radius:10px}
-        .bl-root .mx-card button.ai-btn.bl-helpbtn,.bl-root button.ai-btn.bl-helpbtn{width:100%;min-height:52px;margin-top:10px;border-radius:14px;font-size:16px}
-        .bl-root button.ai-btn.help-send{height:44px}
+        :is(.bl-root,.help-overlay) button.ai-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;margin:0;min-height:44px;padding:0 18px;border:none;border-radius:12px;background:linear-gradient(135deg,#DE7A57 0%,#B8502E 100%);color:#fff;font:700 15px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.01em;box-shadow:0 1px 0 rgba(255,255,255,.28) inset,0 2px 6px rgba(184,80,46,.28);cursor:pointer;white-space:nowrap;}
+        :is(.bl-root,.help-overlay) button.ai-btn .ai-ic{flex:none}
+        :is(.bl-root,.help-overlay) button.ai-btn:hover:not(:disabled){background:linear-gradient(135deg,#E5865F 0%,#C45A36 100%);color:#fff;filter:none}
+        :is(.bl-root,.help-overlay) button.ai-btn:focus-visible{outline:3px solid #F3B79F;outline-offset:2px}
+        :is(.bl-root,.help-overlay) button.ai-btn:disabled{opacity:.5;cursor:default;box-shadow:none}
+        :is(.bl-root,.help-overlay) button.ai-btn.rc-aibtn{margin-left:auto;flex:none}
+        :is(.bl-root,.help-overlay) button.ai-btn.brc-ai-btn{min-height:36px;padding:0 14px;font-size:14px;border-radius:10px}
+        :is(.bl-root,.help-overlay) button.ai-btn.bl-helpbtn{width:100%;min-height:52px;margin-top:10px;border-radius:14px;font-size:16px}
+        :is(.bl-root,.help-overlay) button.ai-btn.help-send{height:44px}
 `}</style>
 
       {view === "home" && (
