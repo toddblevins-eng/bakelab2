@@ -1950,7 +1950,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z60"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z61"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -3801,7 +3801,7 @@ function AppInner() {
         .bl-ai-recipe{margin-bottom:18px;border:1.5px solid var(--line);border-radius:10px;background:var(--tint);overflow:hidden;}
         .bl-ai-recipe-toggle{width:100%;display:flex;align-items:center;gap:8px;padding:11px 14px;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:600;color:var(--crust2);background:transparent;border:none;cursor:pointer;text-align:left;}
         .bl-ai-dot{width:7px;height:7px;border-radius:50%;background:var(--crust);flex:none;}
-        .bl-ai-recipe-body{padding:0 14px 14px;display:flex;flex-direction:column;gap:9px;}
+        .bl-ai-recipe-body{padding:14px;display:flex;flex-direction:column;gap:9px;}
         .bl-ai-recipe-input{width:100%;font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;padding:9px 11px;border:1.5px solid var(--line);border-radius:8px;background:var(--white);color:var(--ink);resize:vertical;box-sizing:border-box;}
         .bl-ai-recipe-actions{display:flex;align-items:center;gap:10px;}
         .bl-ai-recipe-error{font-size:14px;color:var(--alert);}
@@ -5013,7 +5013,6 @@ function AppInner() {
                 <div className="rc-hd-t"><p className="eb">{editingIsRemix ? "REMIX" : "RECIPE"}</p><InlineName as="h2" value={editingDraft.name || "New recipe"} onCommit={(v) => patchEdit({ name: v })} placeholder="Recipe name" /></div>
                 {aiOn && <button type="button" className="bl-ai-recipe-toggle ai-btn rc-aibtn" data-f="recipe-ai" aria-expanded={aiAsstOpen} title={editingRecipeId ? "Ask Claude to change this recipe" : "Ask Claude to draft this recipe"} onClick={() => setAiAsstOpen((o) => !o)}><AiSpark />{aiAsstOpen ? "Hide Claude" : (editingRecipeId ? "Ask Claude" : "Draft with Claude")}</button>}
               </div>
-              {renderRecipeForm({ draft: editingDraft, patch: patchEdit, patchFlour: patchEditFlour, addFlour: addEditFlour, removeFlour: removeEditFlour, patchInc: patchEditInc, addInc: addEditInc, removeInc: removeEditInc, patchLiq: patchEditLiq, addLiq: addEditLiq, removeLiq: removeEditLiq, setDraft: setEditingDraft, recipeId: editingRecipeId, isRemix: editingIsRemix })}
               {aiOn && <div className="rc-askai">
               <RecipeAssistPanel
                 draft={editingDraft}
@@ -5023,6 +5022,7 @@ function AppInner() {
                 onApplyPatch={(changes) => setEditingDraft((d) => (d ? { ...d, ...changes } : d))}
               />
               </div>}
+              {renderRecipeForm({ draft: editingDraft, patch: patchEdit, patchFlour: patchEditFlour, addFlour: addEditFlour, removeFlour: removeEditFlour, patchInc: patchEditInc, addInc: addEditInc, removeInc: removeEditInc, patchLiq: patchEditLiq, addLiq: addEditLiq, removeLiq: removeEditLiq, setDraft: setEditingDraft, recipeId: editingRecipeId, isRemix: editingIsRemix })}
                 {editingIsRemix && <button className="bl-promote-btn" onClick={() => { promoteRemixToCore(editingRecipeId); setBuilderView("list"); }}>↑ Save as core recipe</button>}
               <div className="rc-bar" data-k="recbar">
                 <button className="rc-save" data-f="save-recipe" onClick={saveEdit}>{savedFlash ? "Saved ✓" : "Save recipe"}</button>
