@@ -1468,7 +1468,7 @@ function FullScreenPref() {
   );
 }
 
-function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme }) {
+function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, tempUnit, setTempUnit, onOpenStarters, aiOn, setAiOn, themePref, chooseTheme, onOpenAbout }) {
   const toggle = (m) => setModules((cur) => cleanModules({ ...cur, [m.key]: !cur[m.key] }));
   const idx = tempUnit === "F" ? 0 : 1;
   return (
@@ -1520,6 +1520,8 @@ function PrefsTab({ remCfg, setRemCfg, remRules, askNotif, modules, setModules, 
         </div>
         <p className="eb bl-eb-sec">LEVAIN</p>
         <button className="pf2-link" data-f="levain-settings" onClick={onOpenStarters}><span><b>Levain settings</b><small>Feed ratios, flours and hydration live on Starters</small></span><i aria-hidden="true">›</i></button>
+        <p className="eb bl-eb-sec">ABOUT</p>
+        <button className="pf2-link" data-f="about-open" onClick={onOpenAbout}><span><b>About BakeLab</b><small>Build, credits, your data counts and check for updates</small></span><i aria-hidden="true">›</i></button>
         <p className="pf2-note" data-k="buildid">BakeLab build {BUILD_ID}</p>
       </div>
     </div>
@@ -1719,6 +1721,35 @@ function BufferedInput({ value, onCommit, className, placeholder, rows }) {
   return rows
     ? <textarea className={className} rows={rows} placeholder={placeholder} value={v} onChange={handle} />
     : <input className={className} placeholder={placeholder} value={v} onChange={handle} />;
+}
+
+// About sheet, opened from the logo.
+function AboutSheet({ build, stats, onClose }) {
+  const [msg, setMsg] = useState("");
+  const isApp = (() => { try { return !!(navigator.standalone || (window.matchMedia && (window.matchMedia("(display-mode: standalone)").matches || window.matchMedia("(display-mode: fullscreen)").matches))); } catch (e) { return false; } })();
+  const online = typeof navigator === "undefined" || navigator.onLine !== false;
+  const checkUpdate = async () => {
+    setMsg("Checking…");
+    try {
+      const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+      if (reg) { await reg.update(); if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" }); }
+      setMsg("Reloading with the latest version…"); setTimeout(() => window.location.reload(), 600);
+    } catch (e) { setMsg("Could not check right now."); }
+  };
+  const rows = [["Build", build], ["Recipes in library", stats.recipes], ["Runs", stats.runs + (stats.open ? " (" + stats.open + " in progress)" : "")], ["Customers", stats.customers], ["Temperatures", "°" + stats.unit], ["AI help", stats.ai ? "On" : "Off"], ["Running as", isApp ? "Installed app" : "Browser tab"], ["Connection", online ? "Online" : "Offline"]];
+  return (
+    <div className="ab-ov" data-k="about" role="dialog" aria-modal="true" aria-label="About BakeLab" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="ab-card">
+        <button className="ab-x" data-f="about-close" aria-label="Close" onClick={onClose}>×</button>
+        <img className="ab-logo" src={LOGO_WORD} alt="BakeLab" />
+        <p className="ab-tag">Production planning for House au Pain</p>
+        <dl className="ab-rows">{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd data-k={"ab-" + k.toLowerCase().replace(/[^a-z]+/g, "")}>{v}</dd></div>)}</dl>
+        <p className="ab-credits" data-k="credits">Designed and run by Todd Blevins, T.Blevins Ad &amp; Design, for House au Pain, Calgary.<br />Built with Claude, by Anthropic.</p>
+        <div className="ab-acts"><button className="ab-btn" data-f="about-update" onClick={checkUpdate}>Check for update</button><button className="ab-btn pri" onClick={onClose}>Close</button></div>
+        {msg && <p className="ab-msg" data-k="about-msg">{msg}</p>}
+      </div>
+    </div>
+  );
 }
 
 // Target dough temp field: shows the temp in the baker's unit to one decimal, keeps what is typed while typing,
@@ -1962,7 +1993,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z63"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z65"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2404,6 +2435,7 @@ function AppInner() {
   const [aiAsstOpen, setAiAsstOpen] = useState(false); // recipe editor: the Claude panel under the form
   useEffect(() => { setAiAsstOpen(false); }, [editingRecipeId, builderView]);
   const [sheetAi, setSheetAi] = useState(false); // the run's Edit recipe sheet: Claude panel open
+  const [aboutOpen, setAboutOpen] = useState(false);
   const [rmConfirm, setRmConfirm] = useState(null); // Plan: which recipe row is waiting for the second tap on its trash button
   const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
@@ -4615,6 +4647,17 @@ function AppInner() {
         .bl-sheet .bl-sheet-rm{height:56px;padding:0 20px;border:2px solid var(--alert);border-radius:16px;background:transparent;color:var(--alert);} .bl-sheet .bl-sheet-ft .bl-sheet-done{flex:1;height:56px;border-radius:16px;}
         /* the sheet is the full recipe form plus this run's own settings */
         .bl-sheet .sh-form .rc-cols{display:flex;flex-direction:column;gap:14px;} .bl-sheet .sh-form .rc-stats{margin-bottom:14px;}
+        .dn-logo-btn{display:block;border:none;background:transparent;padding:0;cursor:pointer;border-radius:10px;} .dn-logo-btn:focus-visible{outline:3px solid var(--crust);outline-offset:3px;}
+        .ab-ov{position:fixed;inset:0;z-index:320;background:rgba(26,15,7,.55);display:flex;align-items:center;justify-content:center;padding:16px;--ab-bg:#FFFDF8;--ab-ink:#241508;--ab-ink2:#7a5a3a;--ab-line:#e4d7bf;--ab-crust:#B5651D;}
+        html:has(.bl-root.dark) .ab-ov{--ab-bg:#211B15;--ab-ink:#F3ECDF;--ab-ink2:#BDB09E;--ab-line:#3B3228;--ab-crust:#D08A4F;}
+        .ab-card{position:relative;width:100%;max-width:420px;max-height:92vh;overflow:auto;background:var(--ab-bg);color:var(--ab-ink);border-radius:18px;padding:28px 24px 22px;box-shadow:0 18px 50px rgba(0,0,0,.4);font-family:'Hanken Grotesk',system-ui,sans-serif;text-align:center;}
+        html:has(.bl-root.dark) .ab-logo{filter:invert(1);} .ab-logo{width:190px;max-width:70%;height:auto;margin:4px auto 6px;display:block;}
+        .ab-tag{margin:0 0 18px;color:var(--ab-ink2);font-size:15px;}
+        .ab-x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:10px;border:none;background:transparent;color:var(--ab-ink);font-size:26px;cursor:pointer;}
+        .ab-rows{margin:0 0 16px;text-align:left;border-top:1px solid var(--ab-line);} .ab-rows>div{display:flex;justify-content:space-between;gap:12px;padding:10px 2px;border-bottom:1px solid var(--ab-line);font-size:15px;} .ab-rows dt{color:var(--ab-ink2);} .ab-rows dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums;text-align:right;}
+        .ab-credits{margin:0 0 18px;color:var(--ab-ink2);font-size:14px;line-height:1.5;}
+        .ab-acts{display:flex;gap:10px;} .ab-btn{flex:1;height:48px;border-radius:12px;border:1.5px solid var(--ab-ink);background:transparent;color:var(--ab-ink);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .ab-btn.pri{background:var(--ab-ink);color:var(--ab-bg);}
+        .ab-msg{margin:12px 0 0;color:var(--ab-crust);font-size:14px;} @media print{.ab-ov{display:none !important;}}
         .mx-cells .mx-ddt-in{width:100%;min-width:0;box-sizing:border-box;height:40px;padding:0 8px;border:1.5px solid var(--line-b,var(--line));border-radius:10px;background:var(--white);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;}
         .mx-cells .mx-ddt-in:focus{outline:2px solid var(--crust);outline-offset:1px;}
         .bl-sheet .sh-runcard{margin-top:14px;} .bl-sheet .sh-hd-r{display:flex;align-items:center;gap:10px;} .bl-sheet .sh-form .rc-askai{margin:0 0 14px;} .bl-sheet .sh-runcard .bl-orders{margin-top:14px;} .bl-sheet .sh-runcard h3{margin:0 0 10px;}
@@ -5052,7 +5095,7 @@ function AppInner() {
           </div>)}
 
           {homeTab === "equipment" && <div className={"bl-slidepanel" + slideDir}><EquipmentTab equipment={equipment} setEquipment={setEquipment} /></div>}
-          {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab remCfg={remCfg} setRemCfg={setRemCfg} remRules={remRules} askNotif={askNotif} modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
+          {homeTab === "prefs" && <div className="bl-slidepanel"><PrefsTab remCfg={remCfg} setRemCfg={setRemCfg} remRules={remRules} askNotif={askNotif} modules={modules} setModules={setModules} aiOn={aiOn} setAiOn={setAiOn} themePref={themePref} chooseTheme={chooseTheme} tempUnit={tempUnit} setTempUnit={setTempUnit} onOpenAbout={() => setAboutOpen(true)} onOpenStarters={() => { lastLib.current = "starter"; setHomeTab("starter"); }} /></div>}
           {homeTab === "customers" && modules.orders && <div className={"bl-slidepanel" + slideDir}><CustomersTab customers={customers} setCustomers={setCustomers} /></div>}
           {homeTab === "pantry" && modules.pantry && <div className={"bl-slidepanel" + slideDir}><PantryTab pantry={pantry} setPantry={setPantry} costSettings={costSettings} setCostSettings={setCostSettings} coreRecipes={coreRecipes} /></div>}
           {homeTab === "starter" && (() => {
@@ -6123,8 +6166,9 @@ function AppInner() {
         );
       })()}
 
+    {aboutOpen && <AboutSheet build={BUILD_ID} stats={{ recipes: coreRecipes.length, runs: days.length, open: days.filter((d) => !d.complete).length, customers: customers.length, unit: tempUnit, ai: aiOn }} onClose={() => setAboutOpen(false)} />}
     <nav className="bl-dnav" data-k="destnav" aria-label="Main">
-      <div className="dn-brand"><img className="dn-logo-w" src={LOGO_WORD} alt="BakeLab" width="150" height="44" /><img className="dn-logo-b" src={LOGO_BTN} alt="BakeLab" width="44" height="44" /></div>
+      <div className="dn-brand"><button type="button" className="dn-logo-btn" data-f="logo" aria-label="About BakeLab" onClick={() => setAboutOpen(true)}><img className="dn-logo-w" src={LOGO_WORD} alt="BakeLab" width="150" height="44" /><img className="dn-logo-b" src={LOGO_BTN} alt="BakeLab" width="44" height="44" /></button></div>
       {[["today", "Today"], ["plan", "Plan"], ["shop", "Shop"], ["library", "Library"]].map(([k, l]) => (
         <button key={k} className={"dn" + (dest === k ? " on" : "")} data-f={"dest-" + k} data-tip={l} aria-label={l} aria-current={dest === k ? "page" : undefined} onClick={() => railGo(k)}>{DEST_ICONS[k]}<span className="dn-l">{l}</span>{k === "today" && remDue.length > 0 && <i className="rm-badge rail" data-k="railbadge" aria-label={remDue.length + " reminders due"}>{remDue.length}</i>}</button>
       ))}
