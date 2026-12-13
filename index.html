@@ -11,7 +11,6 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="BakeLab" />
-    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
@@ -20,6 +19,42 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+    <!-- Boot watchdog: if the app never appears, show why instead of a blank page, with a one-tap cache reset -->
+    <script>
+    (function () {
+      var errs = [];
+      function note(m) { try { errs.push(String(m).slice(0, 400)); } catch (e) {} }
+      window.addEventListener("error", function (e) { if (!e.filename && /^Script error/.test(e.message || "")) return; note((e.message || "Script error") + (e.filename ? " @ " + String(e.filename).split("/").pop() + ":" + e.lineno : "")); }, true);
+      window.addEventListener("unhandledrejection", function (e) { note("Promise: " + (e.reason && (e.reason.message || e.reason))); });
+      window.addEventListener("vite:preloadError", function () {
+        note("App files failed to load (old cached copy).");
+        try { if (!sessionStorage.getItem("bl-reloaded")) { sessionStorage.setItem("bl-reloaded", "1"); recover(); } } catch (e) {}
+      });
+      function recover() {
+        var jobs = [];
+        try { if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) {}
+        try { if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) {}
+        Promise.all(jobs).then(function () { location.reload(); }, function () { location.reload(); });
+      }
+      window.__blRecover = recover;
+      function mounted() { var r = document.getElementById("root"); return r && r.childNodes.length > 0; }
+      function show() {
+        if (mounted() || document.getElementById("bl-boot")) return;
+        var d = document.createElement("div"); d.id = "bl-boot";
+        d.setAttribute("style", "position:fixed;inset:0;z-index:99999;background:#f4eeda;color:#1f1a15;font-family:system-ui,sans-serif;padding:32px 20px;overflow:auto");
+        var btn = "height:52px;padding:0 22px;border-radius:12px;font:700 16px system-ui;cursor:pointer;margin:0 10px 10px 0;";
+        d.innerHTML = '<div style="max-width:640px;margin:0 auto"><h1 style="font-size:26px;margin:0 0 8px">BakeLab did not start</h1>'
+          + '<p style="font-size:16px;line-height:1.5;margin:0 0 16px">Your recipes and runs are saved in the cloud. This is usually an old cached copy of the app. Tap the button below, and if it still does not open, send me the details.</p>'
+          + '<button onclick="__blRecover()" style="' + btn + 'border:none;background:#1f1a15;color:#fff">Clear cache and reload</button>'
+          + '<button onclick="location.reload()" style="' + btn + 'border:1.5px solid #1f1a15;background:transparent;color:#1f1a15">Reload</button>'
+          + '<pre id="bl-boot-err" style="white-space:pre-wrap;word-break:break-word;font-size:13px;background:#fff;border:1px solid #ddd3c2;border-radius:12px;padding:14px;margin-top:6px"></pre></div>';
+        document.body.appendChild(d);
+        document.getElementById("bl-boot-err").textContent = errs.length ? errs.join("\n") : "No error was reported. The app files may not have loaded.";
+        var t = setInterval(function () { if (mounted()) { clearInterval(t); d.remove(); } }, 800);
+      }
+      setTimeout(show, 6000);
+    })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
