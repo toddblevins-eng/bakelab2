@@ -1953,7 +1953,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z55"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z56"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -4390,6 +4390,7 @@ function AppInner() {
         .bl-runrow .rr-tag{height:28px;padding:0 10px;border-radius:8px;background:var(--paper2);color:var(--ink2);font-weight:700;font-size:14px;display:inline-flex;align-items:center;flex:none;}
         .bl-runrow .rr-tag.on{background:var(--good-bg);color:#1E4D38;}
         .bl-runrow .rr-ctl{display:flex;gap:12px;align-items:center;justify-content:space-between;}
+        .bl-runrow .rr-ctl .rr-edit{margin-left:auto}
         .bl-runrow .rr-step{display:flex;align-items:center;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);overflow:hidden;}
         .bl-runrow .rr-step button{width:52px;height:52px;border:none;background:transparent;font-size:24px;font-weight:700;color:var(--ink);cursor:pointer;}
         .bl-runrow .rr-step input{width:64px;height:52px;border:none;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;text-align:center;font:700 20px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;background:var(--white);color:var(--ink);padding:0;}
