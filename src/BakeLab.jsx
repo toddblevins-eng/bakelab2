@@ -1553,7 +1553,7 @@ const iosStandaloneLegacy = () => {
 };
 // Avery 6468 — 2" × 4" ID labels, 10 per sheet (US Letter, portrait). Exact published geometry.
 const AVERY_6468 = { pageW: 8.5, pageH: 11, cols: 2, rows: 5, labelW: 4, labelH: 2, top: 0.5, left: 0.15625, hGut: 0.1875, vGut: 0 };
-const normalizeSlots = (sl) => (Array.isArray(sl) && sl.length && sl.every((s) => s && s.draft && Array.isArray(s.draft.flours)))
+const normalizeSlots = (sl) => (Array.isArray(sl) && sl.every((s) => s && s.draft && Array.isArray(s.draft.flours)))
   ? sl.map((s, i) => ({ ...s, mixOrder: s.mixOrder ?? i + 1, bakeOrder: s.bakeOrder ?? i + 1, coreRecipeId: s.coreRecipeId || null, sessions: Array.isArray(s.sessions) && s.sessions.length ? s.sessions.map((sess) => ({ id: sess.id || uid(), date: sess.date || todayISO(), loaves: +(sess.loaves) || 0 })) : [{ id: uid(), date: addDaysISO(todayISO(), 1), loaves: 0 }] }))
   : DEFAULT_SLOTS.map((s) => ({ ...s, draft: cloneRecipe(s.draft) }));
 const nowHM = () => { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -1953,7 +1953,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-10 z54"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z55"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2392,6 +2392,7 @@ function AppInner() {
   const [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
   const [orderSheet, setOrderSheet] = useState({ url: "", stores: {}, rot: {} }), [ordFetch, setOrdFetch] = useState({ busy: false, err: "", prev: null });
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
+  const [rmConfirm, setRmConfirm] = useState(null); // Plan: which recipe row is waiting for the second tap on its trash button
   const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
   const [buySnap, setBuySnap] = useState([]);
@@ -2574,7 +2575,7 @@ function AppInner() {
     setCalcInputs(d.calcInputs && typeof d.calcInputs === "object" ? d.calcInputs : null);
   };
   const openDay = (id) => { const e = days.find((x) => x.id === id); if (!e) return; loadDayVars(e.day || {}); setDayName(e.name || "Untitled"); setDayDate(e.date || todayISO()); setCurrentDayId(id); setTab("plan"); setActiveBatch(null); editorStash.current = false; setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
-  const newDay = () => { const e = newDayEntry("New run", defaultDay()); setDays((ds) => { const nd = [e, ...ds]; persist(DAYS_KEY, nd); return nd; }); loadDayVars(e.day); setDayName(e.name); setDayDate(e.date); setCurrentDayId(e.id); setTab("plan"); setActiveBatch(null); setDoneBatches([]); setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
+  const newDay = () => { const e = newDayEntry("New run", { ...defaultDay(), slots: [] }); setDays((ds) => { const nd = [e, ...ds]; persist(DAYS_KEY, nd); return nd; }); loadDayVars(e.day); setDayName(e.name); setDayDate(e.date); setCurrentDayId(e.id); setTab("plan"); setActiveBatch(null); setDoneBatches([]); setView("editor"); if (typeof window !== "undefined") window.scrollTo({ top: 0 }); };
   const dupDay = (id) => setDays((ds) => { const src = ds.find((d) => d.id === id); if (!src) return ds; const copy = { ...src, id: uid(), name: (src.name || "Run") + " (copy)", updatedAt: Date.now(), complete: false, day: (() => { const dd = JSON.parse(JSON.stringify(src.day || defaultDay())); dd.costLock = null; dd.deduction = null; dd.soldLoaves = {}; return dd; })() }; const nd = [copy, ...ds]; persist(DAYS_KEY, nd); return nd; });
   const delDay = (id) => { setDays((ds) => { const nd = ds.filter((d) => d.id !== id); persist(DAYS_KEY, nd); return nd; }); if (currentDayId === id) { setCurrentDayId(null); setView("home"); } };
   const toggleComplete = (id) => setDays((ds) => { const nd = ds.map((d) => d.id === id ? { ...d, complete: !d.complete, updatedAt: Date.now() } : d); persist(DAYS_KEY, nd); return nd; });
@@ -3217,7 +3218,7 @@ function AppInner() {
   const setMixOrder = (ti, v) => setSlots((ss) => { const cur = ss[ti].mixOrder; return ss.map((s, i) => (i === ti ? { ...s, mixOrder: v } : (s.mixOrder === v ? { ...s, mixOrder: cur } : s))); });
   const setBakeOrder = (ti, v) => setSlots((ss) => { const cur = ss[ti].bakeOrder; return ss.map((s, i) => (i === ti ? { ...s, bakeOrder: v } : (s.bakeOrder === v ? { ...s, bakeOrder: cur } : s))); });
   const addSlot = () => setSlots((ss) => normalizeOrders([...ss, { loaves: 50, mixOrder: ss.length + 1, bakeOrder: ss.length + 1, draft: blankRecipe() }]));
-  const removeSlot = (ti) => setSlots((ss) => (ss.length <= 1 ? ss : normalizeOrders(ss.filter((_, i) => i !== ti))));
+  const removeSlot = (ti) => setSlots((ss) => normalizeOrders(ss.filter((_, i) => i !== ti)));
   const patchDraft = (ti, fn) => patchSlot(ti, (s) => ({ ...s, draft: fn(s.draft) }));
   const renameDraft = (ti, name) => patchDraft(ti, (d) => ({ ...d, name }));
   const renameDay = (id, name) => { if (id === currentDayId) setDayName(name); setDays((ds) => { const nd = ds.map((d) => (d.id === id ? { ...d, name, updatedAt: Date.now() } : d)); persist(DAYS_KEY, nd); return nd; }); };
@@ -4392,6 +4393,10 @@ function AppInner() {
         .bl-runrow .rr-step{display:flex;align-items:center;border:1.5px solid var(--ink2);border-radius:12px;background:var(--white);overflow:hidden;}
         .bl-runrow .rr-step button{width:52px;height:52px;border:none;background:transparent;font-size:24px;font-weight:700;color:var(--ink);cursor:pointer;}
         .bl-runrow .rr-step input{width:64px;height:52px;border:none;border-left:1px solid var(--line);border-right:1px solid var(--line);border-radius:0;text-align:center;font:700 20px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;background:var(--white);color:var(--ink);padding:0;}
+        .td-runhd{display:flex;align-items:center;justify-content:space-between;gap:12px}
+        .td-runhd .td-new{margin:0}
+        .bl-runrow .rr-trash{height:52px;min-width:52px;padding:0 12px;border-radius:12px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+        .bl-runrow .rr-trash.sure{background:#B3261E;border-color:#B3261E;color:#fff;padding:0 16px}
         .bl-runrow .rr-edit{height:52px;padding:0 18px;border-radius:12px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
         .bl-root .bl-addrec{height:52px;border:2px dashed var(--crust);border-radius:12px;background:transparent;color:var(--crust);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;margin:14px 0;width:100%;}
         .bl-trows{display:flex;flex-direction:column;gap:10px;margin:14px 0;}
@@ -4738,7 +4743,7 @@ function AppInner() {
             <div className="bl-slidepanel bl-today" data-k="todaytab">
               <div className="td-cols">
                 <div className="td-run">
-                  <p className="eb bl-eb-sec">IN PROGRESS</p>
+                  <div className="td-runhd"><p className="eb bl-eb-sec">IN PROGRESS</p>{days.filter((d) => !d.complete).length > 0 && <button className="bl-newday td-new" data-f="today-newrun" onClick={newDay}>+ New run</button>}</div>
                   {days.filter((d) => !d.complete).length === 0 ? (
                     <div className="bl-simple"><h3>No run in progress</h3><p>Start a run to plan, prep, build the levain and mix.</p><button className="btn" onClick={newDay}>+ New run</button></div>
                   ) : days.filter((d) => !d.complete).sort((a, b) => ((b.date || "").localeCompare(a.date || "")) || ((b.updatedAt || 0) - (a.updatedAt || 0))).map((d) => {
@@ -5060,11 +5065,15 @@ function AppInner() {
                     <button aria-label="More loaves" data-f="rr-plus" onClick={() => setLoaves(ti, (+t.loaves || 0) + 1)}>+</button>
                   </div>
                   <button className="rr-edit" data-f="rr-edit" onClick={() => setSheetTi(ti)}>Edit recipe</button>
+                  {rmConfirm === ti
+                    ? <button className="rr-trash sure" data-f="rr-trash-sure" aria-label={"Confirm remove " + (t.name || "recipe")} onClick={() => { setRmConfirm(null); removeSlot(ti); }}>Remove?</button>
+                    : <button className="rr-trash" data-f="rr-trash" aria-label={"Remove " + (t.name || "recipe") + " from this run"} onClick={() => { setRmConfirm(ti); setTimeout(() => setRmConfirm((c) => (c === ti ? null : c)), 4000); }}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>}
                 </div>
               </div>
             );
           })}
         </div>
+        {types.length === 0 && <div className="bl-emptytab" data-k="planempty">No recipes in this run yet. Add one to start planning.</div>}
         <button className="bl-addrec" onClick={addSlot}>+ Add recipe</button>
 
         {sheetTi !== null && types[sheetTi] && (() => {
@@ -5260,7 +5269,7 @@ function AppInner() {
                 </details>
                 </div></div>
                 <div className="bl-sheet-ft">
-                  <button className="bl-sheet-rm" data-f="sheet-remove" disabled={types.length <= 1} onClick={() => { removeSlot(ti); setSheetTi(null); }}>Remove from run</button>
+                  <button className="bl-sheet-rm" data-f="sheet-remove" onClick={() => { removeSlot(ti); setSheetTi(null); }}>Remove from run</button>
                   <button className="bl-sheet-done" onClick={() => setSheetTi(null)}>Done</button>
                 </div>
               </div>
