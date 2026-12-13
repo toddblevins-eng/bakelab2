@@ -1721,6 +1721,18 @@ function BufferedInput({ value, onCommit, className, placeholder, rows }) {
     : <input className={className} placeholder={placeholder} value={v} onChange={handle} />;
 }
 
+// Target dough temp field: shows the temp in the baker's unit to one decimal, keeps what is typed while typing,
+// and follows the recipe when it changes somewhere else (another batch card, the other editor).
+function TempInput({ valueC, tempUnit, onChangeC, className, dataF }) {
+  const toU = (c) => Math.round((tempUnit === "F" ? c * 9 / 5 + 32 : c) * 10) / 10;
+  const [txt, setTxt] = useState(String(toU(valueC)));
+  const focused = useRef(false);
+  useEffect(() => { if (!focused.current) setTxt(String(toU(valueC))); }, [valueC, tempUnit]);
+  return <input className={className} data-f={dataF} type="number" inputMode="decimal" step="0.5" value={txt}
+    onFocus={() => { focused.current = true; }} onBlur={() => { focused.current = false; setTxt(String(toU(valueC))); }}
+    onChange={(e) => { const t = e.target.value; setTxt(t); const n = Number(t); if (t !== "" && isFinite(n) && n > 0) onChangeC(tempUnit === "F" ? (n - 32) * 5 / 9 : n); }} />;
+}
+
 // IngredientInput: clears on focus for typing; the dropdown lists pantry ingredients for this kind of field, A to Z.
 // `ingredients` is a list of { id, name, group }. Inclusion fields show group headings. A name the baker actually typed
 // (not one picked, not a default like "Flour 2") is handed to onNewName when the field loses focus.
@@ -1950,7 +1962,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z62"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z63"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -3417,6 +3429,9 @@ function AppInner() {
                   <div className="bl-field2"><label>Loaf weight (g)</label><input type="number" min="0" value={E.draft.loafWeight || 850} onChange={(e) => E.patch({ loafWeight: Math.max(0, Number(e.target.value) || 0) })} /></div>
                   <div className="bl-field2"><label>Proofing container</label><select data-f="shape" value={proofInfo(E.draft.shape).key} onChange={(e) => E.patch({ shape: e.target.value })}>{PROOF_CONTAINERS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
                     </div>
+                    <div className="bl-re-row">
+                  <div className="bl-field2" data-k="ddtfield"><label>Target dough temp (°{tempUnit})</label><TempInput dataF="ddt" valueC={E.draft.ddt ?? DDT_DEFAULT_C} tempUnit={tempUnit} onChangeC={(c) => E.patch({ ddt: c })} /></div>
+                    </div>
                   </section>
                   <section className="rc-card" data-k="rc-flours"><h3>Flours</h3><p className="rc-hint">Percentages are of total flour. The first flour balances the rest to 100.</p>
                 {(E.draft.flours || []).map((f, idx) => (
@@ -3498,7 +3513,6 @@ function AppInner() {
                     </div>
                     <div className="bl-subhead">Dough</div>
                     <div className="bl-re-row">
-                  <div className="bl-field2"><label>Target dough temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(E.draft.ddt ?? DDT_DEFAULT_C))} onChange={(e) => E.patch({ ddt: uToC(Number(e.target.value) || 0) })} /></div>
                     </div>
                     <div className="bl-subhead">Bake</div>
                     <div className="bl-re-row">
@@ -4601,6 +4615,8 @@ function AppInner() {
         .bl-sheet .bl-sheet-rm{height:56px;padding:0 20px;border:2px solid var(--alert);border-radius:16px;background:transparent;color:var(--alert);} .bl-sheet .bl-sheet-ft .bl-sheet-done{flex:1;height:56px;border-radius:16px;}
         /* the sheet is the full recipe form plus this run's own settings */
         .bl-sheet .sh-form .rc-cols{display:flex;flex-direction:column;gap:14px;} .bl-sheet .sh-form .rc-stats{margin-bottom:14px;}
+        .mx-cells .mx-ddt-in{width:100%;min-width:0;box-sizing:border-box;height:40px;padding:0 8px;border:1.5px solid var(--line-b,var(--line));border-radius:10px;background:var(--white);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;font-variant-numeric:tabular-nums;}
+        .mx-cells .mx-ddt-in:focus{outline:2px solid var(--crust);outline-offset:1px;}
         .bl-sheet .sh-runcard{margin-top:14px;} .bl-sheet .sh-hd-r{display:flex;align-items:center;gap:10px;} .bl-sheet .sh-form .rc-askai{margin:0 0 14px;} .bl-sheet .sh-runcard .bl-orders{margin-top:14px;} .bl-sheet .sh-runcard h3{margin:0 0 10px;}
         .bl-sheet{max-width:640px;}
         @media (min-width:700px){
@@ -5674,7 +5690,7 @@ function AppInner() {
                   <div className="mx-cells">
                     <div><small>Autolyse</small><b>{fmtClock(startMin + base)}</b></div>
                     <div><small>Mix</small><b>{fmtClock(startMin + mixStart)}</b></div>
-                    <div><small>Dough temp</small><b>{showTemp(t.ddt ?? DDT_DEFAULT_C)}</b></div>
+                    <div className="mx-ddt" data-k="mxddt"><small>Dough temp (°{tempUnit})</small><TempInput className="mx-ddt-in" dataF="mx-ddt" valueC={t.ddt ?? DDT_DEFAULT_C} tempUnit={tempUnit} onChangeC={(c) => setDraft(b.ti, { ddt: c })} /></div>
                   </div>
                   {(() => {
                     if (!sa) return null; const sc = sa.sc;
