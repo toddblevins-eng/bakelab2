@@ -1583,8 +1583,8 @@ const newDayEntry = (name, day) => ({ id: uid(), name: name || "New run", date: 
 
 // Buffered text field: keeps a local value so the cursor/focus survives the
 // big parent re-render that each keystroke triggers; still commits upward live.
-// One icon for every AI button: a radial spark.
-const AiSpark = () => (<svg className="ai-ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 1.5l1.9 6.1 5.6-3-3 5.6 6 1.9-6 1.9 3 5.6-5.6-3L12 22.5l-1.9-6.1-5.6 3 3-5.6-6-1.9 6-1.9-3-5.6 5.6 3z"/></svg>);
+// One icon for every AI button: the Claude symbol (supplied by the baker).
+const AiSpark = () => (<svg className="ai-ic" viewBox="0 0 100 100" width="20" height="20" aria-hidden="true" fill="currentColor"><path d="m19.6 66.5 19.7-11 .3-1-.3-.5h-1l-3.3-.2-11.2-.3L14 53l-9.5-.5-2.4-.5L0 49l.2-1.5 2-1.3 2.9.2 6.3.5 9.5.6 6.9.4L38 49.1h1.6l.2-.7-.5-.4-.4-.4L29 41l-10.6-7-5.6-4.1-3-2-1.5-2-.6-4.2 2.7-3 3.7.3.9.2 3.7 2.9 8 6.1L37 36l1.5 1.2.6-.4.1-.3-.7-1.1L33 25l-6-10.4-2.7-4.3-.7-2.6c-.3-1-.4-2-.4-3l3-4.2L28 0l4.2.6L33.8 2l2.6 6 4.1 9.3L47 29.9l2 3.8 1 3.4.3 1h.7v-.5l.5-7.2 1-8.7 1-11.2.3-3.2 1.6-3.8 3-2L61 2.6l2 2.9-.3 1.8-1.1 7.7L59 27.1l-1.5 8.2h.9l1-1.1 4.1-5.4 6.9-8.6 3-3.5L77 13l2.3-1.8h4.3l3.1 4.7-1.4 4.9-4.4 5.6-3.7 4.7-5.3 7.1-3.2 5.7.3.4h.7l12-2.6 6.4-1.1 7.6-1.3 3.5 1.6.4 1.6-1.4 3.4-8.2 2-9.6 2-14.3 3.3-.2.1.2.3 6.4.6 2.8.2h6.8l12.6 1 3.3 2 1.9 2.7-.3 2-5.1 2.6-6.8-1.6-16-3.8-5.4-1.3h-.8v.4l4.6 4.5 8.3 7.5L89 80.1l.5 2.4-1.3 2-1.4-.2-9.2-7-3.6-3-8-6.8h-.5v.7l1.8 2.7 9.8 14.7.5 4.5-.7 1.4-2.6 1-2.7-.6-5.8-8-6-9-4.7-8.2-.5.4-2.9 30.2-1.3 1.5-3 1.2-2.5-2-1.4-3 1.4-6.2 1.6-8 1.3-6.4 1.2-7.9.7-2.6v-.2H49L43 72l-9 12.3-7.2 7.6-1.7.7-3-1.5.3-2.8L24 86l10-12.8 6-7.9 4-4.6-.1-.5h-.3L17.2 77.4l-4.7.6-2-2 .2-3 1-1 8-5.5Z"/></svg>);
 function RecipeAssistPanel({ draft, hasExisting, open, setOpen, onApplyFull, onApplyPatch }) {
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1950,7 +1950,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z58"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z60"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2391,6 +2391,7 @@ function AppInner() {
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [aiAsstOpen, setAiAsstOpen] = useState(false); // recipe editor: the Claude panel under the form
   useEffect(() => { setAiAsstOpen(false); }, [editingRecipeId, builderView]);
+  const [sheetAi, setSheetAi] = useState(false); // the run's Edit recipe sheet: Claude panel open
   const [rmConfirm, setRmConfirm] = useState(null); // Plan: which recipe row is waiting for the second tap on its trash button
   const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
@@ -2472,6 +2473,7 @@ function AppInner() {
   const [tab, setTab] = useState("plan");
   useEffect(() => { if (tab !== "levain") { setCombMode(false); setCombSel([]); } }, [tab]);
   const [sheetTi, setSheetTi] = useState(null);
+  useEffect(() => { setSheetAi(false); }, [sheetTi]);
   const [showTiming, setShowTiming] = useState(false);
   const [activeBatch, setActiveBatch] = useState(null);
   const [msPer, setMsPer] = useState(() => { try { return localStorage.getItem("bakelab-ms-per") === "1" ? 1 : 2; } catch (e) { return 2; } });
@@ -4597,7 +4599,7 @@ function AppInner() {
         .bl-sheet .bl-sheet-rm{height:56px;padding:0 20px;border:2px solid var(--alert);border-radius:16px;background:transparent;color:var(--alert);} .bl-sheet .bl-sheet-ft .bl-sheet-done{flex:1;height:56px;border-radius:16px;}
         /* the sheet is the full recipe form plus this run's own settings */
         .bl-sheet .sh-form .rc-cols{display:flex;flex-direction:column;gap:14px;} .bl-sheet .sh-form .rc-stats{margin-bottom:14px;}
-        .bl-sheet .sh-runcard{margin-top:14px;} .bl-sheet .sh-runcard .bl-orders{margin-top:14px;} .bl-sheet .sh-runcard h3{margin:0 0 10px;}
+        .bl-sheet .sh-runcard{margin-top:14px;} .bl-sheet .sh-hd-r{display:flex;align-items:center;gap:10px;} .bl-sheet .sh-form .rc-askai{margin:0 0 14px;} .bl-sheet .sh-runcard .bl-orders{margin-top:14px;} .bl-sheet .sh-runcard h3{margin:0 0 10px;}
         .bl-sheet{max-width:640px;}
         @media (min-width:700px){
           .bl-sheet-ov{align-items:stretch;justify-content:flex-end;animation:blOvIn .25s ease;}
@@ -5109,7 +5111,7 @@ function AppInner() {
           return (
             <div className="bl-sheet-ov" data-k="recipesheet" onClick={() => setSheetTi(null)}>
               <div className="bl-sheet" role="dialog" aria-label="Edit recipe" onClick={(e) => e.stopPropagation()}>
-                <div className="bl-sheet-hd"><b>Edit recipe</b><button className="bl-sheet-done" data-f="sheet-done" onClick={() => setSheetTi(null)}>Done</button></div>
+                <div className="bl-sheet-hd"><b>Edit recipe</b><span className="sh-hd-r">{aiOn && <button type="button" className="ai-btn bl-ai-recipe-toggle" data-f="sheet-ai" aria-expanded={sheetAi} title="Ask Claude to change this recipe" onClick={() => setSheetAi((o) => !o)}><AiSpark />{sheetAi ? "Hide Claude" : "Ask Claude"}</button>}<button className="bl-sheet-done" data-f="sheet-done" onClick={() => setSheetTi(null)}>Done</button></span></div>
                 <div className="bl-sheet-body"><div className="bl-type" key={ti}>
 
                 <div className="bl-rec-load">
@@ -5152,6 +5154,9 @@ function AppInner() {
                 })()}
 
                 <div className="sh-form bl-recipe-editor rc-editor">
+{aiOn && <div className="rc-askai"><RecipeAssistPanel draft={slots[ti].draft} hasExisting={true} open={sheetAi} setOpen={setSheetAi}
+  onApplyFull={(r) => { const tidy = (xs, inc) => (Array.isArray(xs) ? xs.map((x) => ({ ...x, id: x.id || uid(), when: inc ? cleanIncWhen(x.when) : cleanWhen(x.when) })) : undefined); patchDraft(ti, (d) => ({ ...blankRecipe(), ...r, ...(tidy(r.liquids) ? { liquids: tidy(r.liquids) } : {}), ...(tidy(r.inclusions, true) ? { inclusions: tidy(r.inclusions, true) } : {}), id: (d && d.id) || uid() })); }}
+  onApplyPatch={(changes) => patchDraft(ti, (d) => ({ ...d, ...changes }))} /></div>}
 {renderRecipeForm({ draft: slots[ti].draft, patch: (pp) => setDraft(ti, pp), patchFlour: (idx, pp) => patchDraft(ti, (d) => { const f = [...d.flours]; f[idx] = { ...f[idx], ...pp }; return { ...d, flours: f }; }), addFlour: () => addFlour(ti), removeFlour: (idx) => removeFlour(ti, idx), patchInc: (idx, pp) => patchDraft(ti, (d) => { const f = [...d.inclusions]; f[idx] = { ...f[idx], ...pp }; return { ...d, inclusions: f }; }), addInc: () => addInc(ti), removeInc: (idx) => removeInc(ti, idx), patchLiq: (idx, pp) => setLiq(ti, idx, pp), addLiq: () => addLiq(ti), removeLiq: (idx) => removeLiq(ti, idx), setDraft: (fn) => patchDraft(ti, (d) => fn(d) || d), recipeId: null, isRemix: false, folds: Math.floor(+params.folds || 0), scaldBuf: { on: !!t.scaldBuf, pct: t.scaldBufPct ?? SCALD_BUF_DEFAULT, onToggle: () => patchSlot(ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf })), onPct: (v) => patchSlot(ti, (sl) => ({ ...sl, scaldBufPct: v })) }, levExtra: (() => {
                     const bks = levBuildsFor(ti); if (!bks.length || !((+t.levain || 0) > 0)) return null;
                     const nOn = bks.filter((bd) => bd.buffered).length, all = nOn === bks.length;
