@@ -976,7 +976,7 @@ function MixHelpPanel({ title, ctx, messages, onMessages, onClose }) {
           <div className="help-row">
             <label className="help-photo" title="Attach a photo"><input type="file" accept="image/*" data-f="help-photo" onChange={onFile} />📷</label>
             <textarea className="help-input" data-f="help-input" rows={2} placeholder="Ask about this mix…" value={input} disabled={busy} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") send(); }} />
-            <button className="help-send" data-f="help-send" disabled={busy || (!input.trim() && !photo)} onClick={() => send()}>Send</button>
+            <button className="help-send ai-btn" data-f="help-send" disabled={busy || (!input.trim() && !photo)} onClick={() => send()}><AiSpark />Send</button>
           </div>
         </div>
       </div>
@@ -1583,12 +1583,13 @@ const newDayEntry = (name, day) => ({ id: uid(), name: name || "New run", date: 
 
 // Buffered text field: keeps a local value so the cursor/focus survives the
 // big parent re-render that each keystroke triggers; still commits upward live.
-function RecipeAssistPanel({ draft, hasExisting, onApplyFull, onApplyPatch }) {
+// One icon for every AI button: a radial spark.
+const AiSpark = () => (<svg className="ai-ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M12 1.5l1.9 6.1 5.6-3-3 5.6 6 1.9-6 1.9 3 5.6-5.6-3L12 22.5l-1.9-6.1-5.6 3 3-5.6-6-1.9 6-1.9-3-5.6 5.6 3z"/></svg>);
+function RecipeAssistPanel({ draft, hasExisting, open, setOpen, onApplyFull, onApplyPatch }) {
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState(null); // { mode, recipe?, changes?, rationale }
-  const [open, setOpen] = useState(false);
 
   const run = async () => {
     const text = instruction.trim();
@@ -1629,11 +1630,7 @@ function RecipeAssistPanel({ draft, hasExisting, onApplyFull, onApplyPatch }) {
     : null;
 
   return (
-    <div className="bl-ai-recipe">
-      <button className="bl-ai-recipe-toggle" onClick={() => setOpen((o) => !o)} type="button">
-        <span className="bl-ai-dot" aria-hidden="true" />
-        {open ? "Hide Claude" : (hasExisting ? "Ask Claude to change this recipe" : "Ask Claude to draft this recipe")}
-      </button>
+    open ? <div className="bl-ai-recipe">
       {open && (
         <div className="bl-ai-recipe-body">
           <textarea
@@ -1647,8 +1644,8 @@ function RecipeAssistPanel({ draft, hasExisting, onApplyFull, onApplyPatch }) {
             disabled={busy}
           />
           <div className="bl-ai-recipe-actions">
-            <button className="bl-newday" disabled={busy || !instruction.trim()} onClick={run}>
-              {busy ? "Thinking…" : (hasExisting ? "Suggest changes" : "Draft recipe")}
+            <button className="bl-newday ai-btn" disabled={busy || !instruction.trim()} onClick={run}>
+              <AiSpark />{busy ? "Thinking…" : (hasExisting ? "Suggest changes" : "Draft recipe")}
             </button>
             {error && <span className="bl-ai-recipe-error">{error}</span>}
           </div>
@@ -1691,7 +1688,7 @@ function RecipeAssistPanel({ draft, hasExisting, onApplyFull, onApplyPatch }) {
           )}
         </div>
       )}
-    </div>
+    </div> : null
   );
 }
 
@@ -1953,7 +1950,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z56"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z57"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2392,6 +2389,8 @@ function AppInner() {
   const [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
   const [orderSheet, setOrderSheet] = useState({ url: "", stores: {}, rot: {} }), [ordFetch, setOrdFetch] = useState({ busy: false, err: "", prev: null });
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
+  const [aiAsstOpen, setAiAsstOpen] = useState(false); // recipe editor: the Claude panel under the form
+  useEffect(() => { setAiAsstOpen(false); }, [editingRecipeId, builderView]);
   const [rmConfirm, setRmConfirm] = useState(null); // Plan: which recipe row is waiting for the second tap on its trash button
   const [combMode, setCombMode] = useState(false), [combSel, setCombSel] = useState([]); // Levain tab: "Combine" mode with tick-boxes on the mix cards
   const [prepStatus, setPrepStatus] = useState({});
@@ -4588,7 +4587,7 @@ function AppInner() {
         .rc-chip{display:inline-flex;align-items:center;margin-top:12px;padding:6px 12px;border-radius:10px;font:700 14px 'Hanken Grotesk',system-ui,sans-serif;} .rc-chip.ok{background:var(--good-bg);color:var(--good);}
         .rc-more>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;min-height:48px;} .rc-more>summary::-webkit-details-marker{display:none;} .rc-more>summary h3{margin:0;} .rc-more>summary span{font-size:14px;color:var(--ink2);} .rc-more[open]>summary{margin-bottom:12px;}
         .rc-hist{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:64px;padding:10px 16px;border:1.5px solid var(--line);border-radius:16px;background:var(--cream);} .rc-hist b{display:block;font-size:16px;} .rc-hist small{font-size:14px;color:var(--ink2);} .rc-hist .brc-revert{min-height:44px;padding:0 14px;border:1.5px solid var(--ink);border-radius:12px;background:var(--cream);font:700 15px 'Hanken Grotesk',system-ui,sans-serif;color:var(--ink);cursor:pointer;}
-        .rc-askai{margin-top:14px;}
+        .rc-askai{margin-top:14px;} .rc-askai:empty{display:none;}
         .rc-bar{display:flex;flex-wrap:wrap;gap:8px;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
         .rc-save{flex:1;height:56px;border:none;border-radius:16px;background:var(--ink);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add{height:56px;padding:0 22px;white-space:nowrap;border:1.5px solid var(--ink);border-radius:16px;background:var(--cream);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add:disabled{opacity:.45;cursor:default;}
         .rc-cancel{height:56px;padding:0 22px;white-space:nowrap;border:1.5px solid var(--ink2);border-radius:16px;background:transparent;color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-del{height:56px;padding:0 14px;border:none;background:none;color:var(--alert);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
@@ -4727,6 +4726,16 @@ function AppInner() {
         .ms-per button.on{background:#d8c4a8;color:#1a0f07;}
         .bl-root.dark .rc-stats{background:var(--cream);color:var(--ink);border:1px solid var(--line);}
         @media print{.bl-root.dark{--paper:#F5F0E6;--cream:#FFFBF4;--ink:#1F1A15;--ink2:#5A4F44;--line:#DDD3C2;--white:#FFFFFF;--on-ink:#FFFFFF;--tint:#FFFDF8;--good:#2D6A4F;--good-bg:#DDEBE3;--alert:#A3261C;--alert-bg:#F6DDD9;--crust:#8A4B1F;--paper-0:rgba(245,240,230,0);background:#fff;color:#1F1A15;}}
+        /* AI buttons: one shared look (clay gradient + spark) so they read as Claude, apart from the app's ink buttons */
+        .bl-root button.ai-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:auto;margin:0;min-height:44px;padding:0 18px;border:none;border-radius:12px;background:linear-gradient(135deg,#DE7A57 0%,#B8502E 100%);color:#fff;font:700 15px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.01em;box-shadow:0 1px 0 rgba(255,255,255,.28) inset,0 2px 6px rgba(184,80,46,.28);cursor:pointer;white-space:nowrap;}
+        .bl-root button.ai-btn .ai-ic{flex:none}
+        .bl-root button.ai-btn:hover:not(:disabled){background:linear-gradient(135deg,#E5865F 0%,#C45A36 100%);color:#fff;filter:none}
+        .bl-root button.ai-btn:focus-visible{outline:3px solid #F3B79F;outline-offset:2px}
+        .bl-root button.ai-btn:disabled{opacity:.5;cursor:default;box-shadow:none}
+        .bl-root button.ai-btn.rc-aibtn{margin-left:auto;flex:none}
+        .bl-root button.ai-btn.brc-ai-btn{min-height:36px;padding:0 14px;font-size:14px;border-radius:10px}
+        .bl-root .mx-card button.ai-btn.bl-helpbtn,.bl-root button.ai-btn.bl-helpbtn{width:100%;min-height:52px;margin-top:10px;border-radius:14px;font-size:16px}
+        .bl-root button.ai-btn.help-send{height:44px}
 `}</style>
 
       {view === "home" && (
@@ -4785,7 +4794,7 @@ function AppInner() {
 
           {homeTab === "recipes" && (<div className={"bl-slidepanel rc-wrap" + slideDir + (builderView === "edit" && editingDraft ? " rc-editing" : "")} data-k="recipes2">
             <div className="rc-list" data-k="reclist">
-              <div className="rc-top"><label className="rc-search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-f="rec-search" type="search" placeholder="Search recipes" aria-label="Search recipes" value={recQuery} onChange={(e) => setRecQuery(e.target.value)} /></label><button className="rc-new" data-f="new-recipe" onClick={openNewCore}>New recipe</button>{aiOn && <button className="rc-ai" data-f="ask-ai" onClick={openNewCore}>Ask AI</button>}</div>
+              <div className="rc-top"><label className="rc-search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><input data-f="rec-search" type="search" placeholder="Search recipes" aria-label="Search recipes" value={recQuery} onChange={(e) => setRecQuery(e.target.value)} /></label><button className="rc-new" data-f="new-recipe" onClick={openNewCore}>New recipe</button></div>
               {(coreRecipes.length + remixes.length) > 1 && <div className="rc-selrow"><div className="rc-sortwrap">
                 <button className={"rc-sortbtn" + (sortOpen ? " on" : "")} data-f="rec-sort" aria-label={"Sort recipes: " + (REC_SORTS.find((x) => x[0] === recSort) || REC_SORTS[1])[1]} title="Sort" aria-haspopup="menu" aria-expanded={sortOpen} onClick={() => setSortOpen((o) => !o)}><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h11M4 17h6" /></svg></button>
                 {sortOpen && <><button className="rc-sortscrim" data-k="sortscrim" aria-label="Close sort menu" tabIndex={-1} onClick={() => setSortOpen(false)} />
@@ -4824,6 +4833,7 @@ function AppInner() {
               <div className="rc-hd">
                 <button className="bl-back" onClick={cancelEdit} aria-label="Back to recipes" title="Back to recipes"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6"/></svg></button>
                 <div className="rc-hd-t"><p className="eb">{editingIsRemix ? "REMIX" : "RECIPE"}</p><InlineName as="h2" value={editingDraft.name || "New recipe"} onCommit={(v) => patchEdit({ name: v })} placeholder="Recipe name" /></div>
+                {aiOn && <button type="button" className="bl-ai-recipe-toggle ai-btn rc-aibtn" data-f="recipe-ai" aria-expanded={aiAsstOpen} title={editingRecipeId ? "Ask Claude to change this recipe" : "Ask Claude to draft this recipe"} onClick={() => setAiAsstOpen((o) => !o)}><AiSpark />{aiAsstOpen ? "Hide Claude" : (editingRecipeId ? "Ask Claude" : "Draft with Claude")}</button>}
               </div>
               {(() => {
                 const th = Math.round(trueHydration(editingDraft) * 10) / 10, fsum = (editingDraft.flours || []).reduce((a, f, i) => a + (i === 0 ? mainPct(editingDraft) : (+f.pct || 0)), 0);
@@ -4955,7 +4965,7 @@ function AppInner() {
                       <div className="rc-card rc-ai-card" data-k="rc-analyze">
                         <h3>Analyze</h3>
                         <div className="brc-ai-row">
-                          <button className="brc-ai-btn" disabled={aiState[r.id] && aiState[r.id].loading} onClick={() => runAnalysis(r)}>{aiState[r.id] && aiState[r.id].loading ? "Analyzing…" : "✦ Analyze"}</button>
+                          <button className="brc-ai-btn ai-btn" disabled={aiState[r.id] && aiState[r.id].loading} onClick={() => runAnalysis(r)}><AiSpark />{aiState[r.id] && aiState[r.id].loading ? "Analyzing…" : "Analyze"}</button>
                         </div>
                         {aiState[r.id] && aiState[r.id].error && <div className="brc-ai-err">{aiState[r.id].error}</div>}
                         {aiState[r.id] && aiState[r.id].result && (() => {
@@ -4990,6 +5000,7 @@ function AppInner() {
               <RecipeAssistPanel
                 draft={editingDraft}
                 hasExisting={!!editingRecipeId}
+                open={aiAsstOpen} setOpen={setAiAsstOpen}
                 onApplyFull={(r) => { const tidy = (xs, inc) => (Array.isArray(xs) ? xs.map((x) => ({ ...x, id: x.id || uid(), when: inc ? cleanIncWhen(x.when) : cleanWhen(x.when) })) : undefined); setEditingDraft((d) => ({ ...blankRecipe(), ...r, ...(tidy(r.liquids) ? { liquids: tidy(r.liquids) } : {}), ...(tidy(r.inclusions, true) ? { inclusions: tidy(r.inclusions, true) } : {}), id: (d && d.id) || uid() })); }}
                 onApplyPatch={(changes) => setEditingDraft((d) => (d ? { ...d, ...changes } : d))}
               />
@@ -5773,7 +5784,7 @@ function AppInner() {
                     <div className="ing tot"><span className="nm">Total flour</span><span className="g">{fmtG(b.totalFlour)} g</span></div>
                     <div className="ing tot"><span className="nm">Total water</span><span className="g">{fmtG(b.totalWater)} g{(b.weights.scx || 0) > 0 ? <em className="bl-when" data-k="soaknote"> · + {fmtG(b.weights.scx)} g soak</em> : null}</span></div>
                   </div>
-                  {aiOn && <button className="bl-helpbtn" data-f="help" onClick={(e) => { e.stopPropagation(); setHelpOpen(i); }}>✦ Help{(helpChats[helpKey(plan, i)] || []).length ? " · " + (helpChats[helpKey(plan, i)] || []).length : ""}</button>}
+                  {aiOn && <button className="bl-helpbtn ai-btn" data-f="help" onClick={(e) => { e.stopPropagation(); setHelpOpen(i); }}><AiSpark />Help{(helpChats[helpKey(plan, i)] || []).length ? " · " + (helpChats[helpKey(plan, i)] || []).length : ""}</button>}
                 </div>
               );
             };
