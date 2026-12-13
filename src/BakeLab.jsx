@@ -1950,7 +1950,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z57"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-13 z58"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -3395,6 +3395,173 @@ function AppInner() {
       <input type="number" min="0" value={params[key]} onChange={(e) => setP(key, e.target.value)} /></div>
   );
 
+  // The recipe form, shared by the Library editor and the run's Edit recipe sheet. E says which draft it edits and how.
+  const renderRecipeForm = (E) => (<>
+              {(() => {
+                const th = Math.round(trueHydration(E.draft) * 10) / 10, fsum = (E.draft.flours || []).reduce((a, f, i) => a + (i === 0 ? mainPct(E.draft) : (+f.pct || 0)), 0);
+                return (
+                  <div className="rc-stats" data-k="recstats">
+                    <div><small>Hydration</small><b>{th}%</b></div>
+                    <div><small>Flours</small><b>{Math.round(fsum)}%</b></div>
+                    <div><small>Dough</small><b>{fmtG(E.draft.loafWeight || 850)} g</b></div>
+                    <div><small>Levain</small><b>{+E.draft.levain || 0}%</b></div>
+                  </div>);
+              })()}
+              <div className="rc-cols bl-re-form">
+                <div className="rc-col">
+                  <section className="rc-card" data-k="rc-basics"><h3>Basics</h3>
+                <div className="bl-field"><label>Recipe name</label><BufferedInput className="bl-re-name-input" value={E.draft.name || ""} onCommit={(v) => E.patch({ name: v })} placeholder="Name this recipe" /></div>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Loaf weight (g)</label><input type="number" min="0" value={E.draft.loafWeight || 850} onChange={(e) => E.patch({ loafWeight: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Proofing container</label><select data-f="shape" value={proofInfo(E.draft.shape).key} onChange={(e) => E.patch({ shape: e.target.value })}>{PROOF_CONTAINERS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
+                    </div>
+                  </section>
+                  <section className="rc-card" data-k="rc-flours"><h3>Flours</h3><p className="rc-hint">Percentages are of total flour. The first flour balances the rest to 100.</p>
+                {(E.draft.flours || []).map((f, idx) => (
+                  <div className="ing-row" key={f.id}>
+                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => E.patchFlour(idx, { name: v })} placeholder={"Flour " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} />
+                    {idx === 0
+                      ? <div className="ing-pct main"><b>main</b><span>{Math.max(0, 100 - (E.draft.flours.slice(1).reduce((a, x) => a + (+x.pct || 0), 0)))}</span><em>%</em></div>
+                      : <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => E.patchFlour(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>}
+                    {idx === 0 ? <span className="ing-x ph" /> : <button className="ing-x" onClick={() => E.removeFlour(idx)}>×</button>}
+                  </div>
+                ))}
+                    <button className="bl-add" data-f="add-flour" onClick={E.addFlour}>+ Add flour</button>
+                    <div className="rc-chip ok" data-k="flourcheck">✓ Adds up to 100%</div>
+                  </section>
+                  <section className="rc-card" data-k="rc-water"><h3>Water and salt</h3>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Water %</label><input type="number" min="0" value={E.draft.water || 0} onChange={(e) => E.patch({ water: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Salt %</label><input type="number" min="0" value={E.draft.salt || 0} onChange={(e) => E.patch({ salt: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                    </div>
+                <div className="bl-bass">
+                  <label className="bl-bass-tog"><input type="checkbox" checked={!!E.draft.bassinage} onChange={(e) => E.patch({ bassinage: e.target.checked })} /><span>Bassinage — hold water back, work in after gluten development</span></label>
+                  {E.draft.bassinage && (
+                    <span className="bl-bass-pct"><input type="number" min="0" max="50" step="0.5" value={E.draft.bassinagePct ?? 8} onChange={(e) => E.patch({ bassinagePct: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })} /><em>% of water held back</em></span>
+                  )}
+                  {E.draft.bassinage && (() => {
+                    const wAll = +E.draft.water || 0, scx = scaldInfo(E.draft), sw = (scx.on && scx.isWater) ? scx.S : 0, w = Math.max(0, wAll - sw), bp = Math.max(0, Math.min(50, +(E.draft.bassinagePct ?? 8) || 0)), bw = w * bp / 100;
+                    return <div className="bl-bass-read">main {Math.round((w - bw) * 10) / 10}% · bassinage {Math.round(bw * 10) / 10}%{sw > 0 ? " · scald " + Math.round(sw * 10) / 10 + "%" : ""} · total still {Math.round(wAll * 10) / 10}%</div>;
+                  })()}
+                </div>
+                <div className="bl-subhead" data-k="liquids">Liquids <span className="bl-sub-note">milk 88% · egg 75% · cream 60% · tangzhong liquid counts too</span></div>
+                {(E.draft.liquids || []).length === 0 && <div className="ing-empty">No liquids besides water</div>}
+                {(E.draft.liquids || []).map((l, idx) => (
+                  <div className="liq-row" data-k="liq-row" key={l.id}>
+                    <IngredientInput className="ing-name" value={l.name} onCommit={(v) => E.patchLiq(idx, { name: v })} placeholder="Milk / egg / tangzhong liquid" ingredients={ingOptions} onNewName={ensurePantryIng} kind="liquid" />
+                    <div className="liq-cell"><input data-f="liq-pct" type="number" min="0" value={l.pct} onChange={(e) => E.patchLiq(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
+                    <div className="liq-cell"><input data-f="liq-factor" type="number" min="0" max="100" value={l.factor} onChange={(e) => E.patchLiq(idx, { factor: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
+                    <span className="when-end">
+                      <WhenSelect kind="liquid" value={isScaldLiquid(E.draft, l) ? "scald" : cleanWhen(l.when)} def="autolyse" {...(E.folds != null ? { folds: E.folds } : {})} onChange={(v) => E.setDraft((d) => (d ? applyLiqWhen(d, idx, v) : d))} />
+                      <button className="ing-x" onClick={() => E.removeLiq(idx)}>×</button>
+                    </span>
+                  </div>
+                ))}
+                <button className="bl-add" data-f="add-liq" onClick={E.addLiq}>+ Liquid</button>
+                <HydrationLine t={E.draft} onSetWater={(w) => E.patch({ water: w })} />
+                <ScaldEditor t={E.draft} onPatch={E.patch} {...(E.scaldBuf ? { buf: E.scaldBuf } : {})} />
+                  </section>
+                </div>
+                <div className="rc-col">
+                  <section className="rc-card" data-k="rc-levain"><h3>Levain</h3>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Levain %</label><input type="number" min="0" value={E.draft.levain || 0} onChange={(e) => E.patch({ levain: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Hydration %</label><input type="number" min="0" value={E.draft.levHyd ?? 100} onChange={(e) => E.patch({ levHyd: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                    </div>
+                  </section>
+                  <section className="rc-card" data-k="rc-inc"><h3>Inclusions</h3>
+                {(E.draft.inclusions || []).map((f, idx) => (
+                  <div className="ing-row" key={f.id}>
+                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => E.patchInc(idx, { name: v })} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
+                    <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => E.patchInc(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
+                    <button className="ing-x" onClick={() => E.removeInc(idx)}>×</button>
+                    <div className="inc-sub">
+                    <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => E.patchInc(idx, { waterPct: e.target.value === "" ? "" : Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
+                    <span className="when-end">
+                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => E.patchInc(idx, { scaldLiq: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><em>% liquid</em></span>}
+                      <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} {...(E.folds != null ? { folds: E.folds } : {})} onChange={(v) => E.setDraft((d) => (d ? applyIncWhen(d, idx, v) : d))} />
+                    </span>
+                    </div>
+                  </div>
+                ))}
+                    <button className="bl-add" data-f="add-inclusion" onClick={E.addInc}>+ Add inclusion</button>
+                  </section>
+                  <section className="rc-card" data-k="rc-notes"><h3>Notes</h3>
+                <BufferedInput className="bl-notes-ta" rows={4} value={E.draft.notes || ""} onCommit={(v) => E.patch({ notes: v })} placeholder="What happened last time, what to change…" />
+                  </section>
+                  <details className="rc-card rc-more" data-k="rc-more"><summary><h3>More settings</h3><span>Autolyse, bake, levain build</span></summary>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Autolyse (min)</label><input type="number" min="0" value={E.draft.autolyse ?? 45} onChange={(e) => E.patch({ autolyse: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Wholesale price / loaf ($)</label><input type="number" min="0" step="0.25" value={E.draft.price ?? 0} onChange={(e) => E.patch({ price: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                    </div>
+                    <div className="bl-subhead">Dough</div>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Target dough temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(E.draft.ddt ?? DDT_DEFAULT_C))} onChange={(e) => E.patch({ ddt: uToC(Number(e.target.value) || 0) })} /></div>
+                    </div>
+                    <div className="bl-subhead">Bake</div>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(E.draft.bakeTemp ?? 245))} onChange={(e) => E.patch({ bakeTemp: uToC(Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Bake time (min)</label><input type="number" min="1" value={E.draft.bakeMin ?? 45} onChange={(e) => E.patch({ bakeMin: Math.max(1, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Steam (min)</label><input type="number" min="0" value={E.draft.steamMin ?? 20} onChange={(e) => E.patch({ steamMin: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                    </div>
+                    <div className="bl-subhead">Levain build</div>
+                    <div className="bl-re-row">
+                  <div className="bl-field2"><label>Inoculation %</label><input type="number" min="0" value={E.draft.levInoc ?? 10} onChange={(e) => E.patch({ levInoc: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Build to peak (h)</label><input type="number" min="0" step="0.25" value={E.draft.levBuildHrs ?? 5} onChange={(e) => E.patch({ levBuildHrs: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Ref temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(E.draft.levRefTemp ?? 24))} onChange={(e) => E.patch({ levRefTemp: uToC(Number(e.target.value) || 0) })} /></div>
+                    </div>
+                <div className="bl-re-row" data-k="levseed">
+                  {extraStarters.length > 0 && (
+                  <div className="bl-field2" data-k="levstarterpick"><label>Seed starter</label><select data-f="levStarter" value={starterPickId(E.draft)} onChange={(e) => E.patch(starterPickPatch(e.target.value))}><option value="">{starter.name} ({starter.refHyd}%)</option>{extraStarters.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.hyd}%)</option>)}</select></div>
+                  )}
+                  <div className="bl-field2"><label>Seed starter hydration % <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={E.draft.levSeedHyd ?? ""} onChange={(e) => E.patch({ levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={E.draft.levSeedName ?? ""} onChange={(e) => E.patch({ levSeedName: e.target.value })} /></div>
+                </div>
+                <div className="bl-re-row" data-k="levsugar">
+                  <div className="bl-field2"><label>Sugar in levain % <span className="bl-sub-note">of levain flour · on top of the dough's sugar</span></label><input data-f="levSugar" type="number" min="0" step="0.5" value={E.draft.levSugar ?? 0} onChange={(e) => E.patch({ levSugar: Math.max(0, Number(e.target.value) || 0) })} /></div>
+                  {(+E.draft.levSugar || 0) > 0 && <div className="bl-field2"><label>Which sugar</label><IngredientInput className="ing-name" value={E.draft.levSugarName || ""} placeholder="Granulated sugar" onCommit={(v) => E.patch({ levSugarName: v })} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" /></div>}
+                </div>
+                {E.levExtra}
+                  </details>
+                  {aiOn && E.recipeId && !E.isRemix && (() => {
+                    const r = coreRecipes.find((x) => x.id === E.recipeId); if (!r) return null;
+                    return (
+                      <div className="rc-card rc-ai-card" data-k="rc-analyze">
+                        <h3>Analyze</h3>
+                        <div className="brc-ai-row">
+                          <button className="brc-ai-btn ai-btn" disabled={aiState[r.id] && aiState[r.id].loading} onClick={() => runAnalysis(r)}><AiSpark />{aiState[r.id] && aiState[r.id].loading ? "Analyzing…" : "Analyze"}</button>
+                        </div>
+                        {aiState[r.id] && aiState[r.id].error && <div className="brc-ai-err">{aiState[r.id].error}</div>}
+                        {aiState[r.id] && aiState[r.id].result && (() => {
+                          const a = aiState[r.id].result;
+                          if (a.raw && !a.expected && !a.optimizations) return <div className="brc-ai-out"><div className="brc-ai-raw">{a.raw}</div></div>;
+                          return (
+                            <div className="brc-ai-out">
+                              {a.summary && <div className="brc-ai-sum">{a.summary}</div>}
+                              {a.expected && a.expected.length > 0 && <div className="brc-ai-sec"><div className="brc-ai-h">Expected</div>{a.expected.map((x, i) => <div className="brc-ai-li" key={i}>{x}</div>)}</div>}
+                              {a.optimizations && a.optimizations.length > 0 && <div className="brc-ai-sec"><div className="brc-ai-h">Optimize</div>{a.optimizations.map((o, i) => <div className="brc-ai-li" key={i}><b>{o.issue}</b> {o.note}</div>)}</div>}
+                            </div>
+                          );
+                        })()}
+                      </div>);
+                  })()}
+                  {E.recipeId && !E.isRemix && (() => {
+                    const r = coreRecipes.find((x) => x.id === E.recipeId); if (!r) return null;
+                    return (
+                      <section className="rc-card rc-log" data-k="recipestamp">
+                        <div className="rc-log-hd"><h3>Change log</h3>{r.prev ? <button className="brc-revert" data-f="revert-recipe" title="Go back to the version from before the last save" onClick={() => setRevertTarget({ id: r.id, name: r.name })}>↶ Revert</button> : null}</div>
+                        <small className="rc-log-now" data-k="stamptext">{coreStampText(r)}</small>
+                        {(() => {
+                          const L = logEntries(r), row = (en, i) => (
+                            <li key={i} data-k="logentry"><div className="rc-log-when"><b>{({ created: "Created", reverted: "Reverted" }[en.kind] || "Saved")}</b><span>{fmtStamp(en.at)}</span></div>{en.changes && en.changes.length ? <ul>{en.changes.map((c, j) => <li key={j}>{c}</li>)}</ul> : <p className="rc-log-none">No details recorded</p>}</li>);
+                          return L.length ? (<><ol className="rc-log-list">{L.slice(0, 3).map(row)}</ol>{L.length > 3 && <details className="rc-log-more"><summary>Earlier changes ({L.length - 3})</summary><ol className="rc-log-list">{L.slice(3).map((en, i) => row(en, i + 3))}</ol></details>}</>) : <p className="rc-log-none">Changes will be listed here after your next save.</p>;
+                        })()}
+                      </section>);
+                  })()}
+                </div>
+              </div>
+  </>);
+
   const dest = view === "editor" ? "plan" : homeTab === "today" ? "today" : homeTab === "shop" ? "shop" : homeTab === "bakedays" ? "plan" : "library";
 
   return (
@@ -4428,10 +4595,19 @@ function AppInner() {
         .bl-sheet .bl-subhead{font:700 14px 'Hanken Grotesk',system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);margin:18px 0 8px;}
         .bl-sheet .bl-adv{border:1px solid var(--line);border-radius:14px;background:var(--white);padding:0 14px;margin-top:16px;} .bl-sheet .bl-adv>summary{flex-wrap:wrap;gap:2px 10px;padding:8px 0;} .bl-sheet .bl-adv[open]{padding-bottom:14px;}
         .bl-sheet .bl-sheet-rm{height:56px;padding:0 20px;border:2px solid var(--alert);border-radius:16px;background:transparent;color:var(--alert);} .bl-sheet .bl-sheet-ft .bl-sheet-done{flex:1;height:56px;border-radius:16px;}
-        @media (min-width:900px){
-          .bl-sheet-ov{align-items:stretch;justify-content:flex-end;}
-          .bl-sheet{max-width:440px;max-height:none;height:100%;border-radius:0;box-shadow:-12px 0 40px -10px rgba(0,0,0,.35);}
+        /* the sheet is the full recipe form plus this run's own settings */
+        .bl-sheet .sh-form .rc-cols{display:flex;flex-direction:column;gap:14px;} .bl-sheet .sh-form .rc-stats{margin-bottom:14px;}
+        .bl-sheet .sh-runcard{margin-top:14px;} .bl-sheet .sh-runcard .bl-orders{margin-top:14px;} .bl-sheet .sh-runcard h3{margin:0 0 10px;}
+        .bl-sheet{max-width:640px;}
+        @media (min-width:700px){
+          .bl-sheet-ov{align-items:stretch;justify-content:flex-end;animation:blOvIn .25s ease;}
+          .bl-sheet{max-width:min(1080px,94vw);width:min(1080px,94vw);max-height:none;height:100%;border-radius:0;box-shadow:-12px 0 40px -10px rgba(0,0,0,.35);animation:blSheetIn .28s cubic-bezier(.22,.8,.3,1);}
+          .bl-sheet-body{padding:18px 22px;}
         }
+        @media (min-width:1000px){ .bl-sheet .sh-form .rc-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start;} }
+        @keyframes blSheetIn{from{transform:translateX(100%);}to{transform:none;}}
+        @keyframes blOvIn{from{background:rgba(31,26,21,0);}to{background:rgba(31,26,21,.5);}}
+        @media (prefers-reduced-motion:reduce){.bl-sheet,.bl-sheet-ov{animation:none !important;}}
 
         /* ---- prep screen ---- */
         .bl-prep{display:flex;flex-direction:column;gap:14px;}
@@ -4591,7 +4767,7 @@ function AppInner() {
         .rc-bar{display:flex;flex-wrap:wrap;gap:8px;position:fixed;left:0;right:0;bottom:calc(64px + env(safe-area-inset-bottom,0px));padding:12px 16px;background:linear-gradient(to top,var(--paper) 70%,var(--paper-0));z-index:30;}
         .rc-save{flex:1;height:56px;border:none;border-radius:16px;background:var(--ink);color:var(--on-ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add{height:56px;padding:0 22px;white-space:nowrap;border:1.5px solid var(--ink);border-radius:16px;background:var(--cream);color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-add:disabled{opacity:.45;cursor:default;}
         .rc-cancel{height:56px;padding:0 22px;white-space:nowrap;border:1.5px solid var(--ink2);border-radius:16px;background:transparent;color:var(--ink);font:700 18px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;} .rc-del{height:56px;padding:0 14px;border:none;background:none;color:var(--alert);font:700 16px 'Hanken Grotesk',system-ui,sans-serif;cursor:pointer;}
-        .rc-editor{padding-bottom:110px;}
+        .rc-editor{padding-bottom:110px;} .bl-sheet .rc-editor{padding-bottom:0;}
         @media (max-width:899px){.rc-bar button.rc-save{flex:1 1 45%;white-space:nowrap;padding:0 12px;} .rc-bar button.rc-add{flex:1 1 45%;} .rc-bar button.rc-save,.rc-bar button.rc-add,.rc-bar button.rc-cancel{height:48px;} .rc-bar button.rc-cancel{flex:1 1 30%;} .rc-editor{padding-bottom:150px;}}
         @media (min-width:900px){
           .rc-wrap{display:grid;grid-template-columns:minmax(280px,360px) minmax(0,1fr);gap:28px;align-items:start;} .rc-wrap .rc-list,.rc-wrap.rc-editing .rc-list{display:flex;flex-direction:column;position:sticky;top:12px;padding-bottom:0;max-height:calc(100vh - 24px);} .rc-wrap .rc-list > *{flex:none;} .rc-wrap .rc-list .rc-rows{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:2px 4px 2px 0;} .rc-wrap .rc-pane,.rc-wrap.rc-editing .rc-pane{display:block;} .rc-wrap .rc-empty{display:block;padding:48px 24px;text-align:center;color:var(--ink2);border:1.5px dashed var(--line);border-radius:20px;}
@@ -4835,167 +5011,7 @@ function AppInner() {
                 <div className="rc-hd-t"><p className="eb">{editingIsRemix ? "REMIX" : "RECIPE"}</p><InlineName as="h2" value={editingDraft.name || "New recipe"} onCommit={(v) => patchEdit({ name: v })} placeholder="Recipe name" /></div>
                 {aiOn && <button type="button" className="bl-ai-recipe-toggle ai-btn rc-aibtn" data-f="recipe-ai" aria-expanded={aiAsstOpen} title={editingRecipeId ? "Ask Claude to change this recipe" : "Ask Claude to draft this recipe"} onClick={() => setAiAsstOpen((o) => !o)}><AiSpark />{aiAsstOpen ? "Hide Claude" : (editingRecipeId ? "Ask Claude" : "Draft with Claude")}</button>}
               </div>
-              {(() => {
-                const th = Math.round(trueHydration(editingDraft) * 10) / 10, fsum = (editingDraft.flours || []).reduce((a, f, i) => a + (i === 0 ? mainPct(editingDraft) : (+f.pct || 0)), 0);
-                return (
-                  <div className="rc-stats" data-k="recstats">
-                    <div><small>Hydration</small><b>{th}%</b></div>
-                    <div><small>Flours</small><b>{Math.round(fsum)}%</b></div>
-                    <div><small>Dough</small><b>{fmtG(editingDraft.loafWeight || 850)} g</b></div>
-                    <div><small>Levain</small><b>{+editingDraft.levain || 0}%</b></div>
-                  </div>);
-              })()}
-              <div className="rc-cols bl-re-form">
-                <div className="rc-col">
-                  <section className="rc-card" data-k="rc-basics"><h3>Basics</h3>
-                <div className="bl-field"><label>Recipe name</label><BufferedInput className="bl-re-name-input" value={editingDraft.name || ""} onCommit={(v) => patchEdit({ name: v })} placeholder="Name this recipe" /></div>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Loaf weight (g)</label><input type="number" min="0" value={editingDraft.loafWeight || 850} onChange={(e) => patchEdit({ loafWeight: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Proofing container</label><select data-f="shape" value={proofInfo(editingDraft.shape).key} onChange={(e) => patchEdit({ shape: e.target.value })}>{PROOF_CONTAINERS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></div>
-                    </div>
-                  </section>
-                  <section className="rc-card" data-k="rc-flours"><h3>Flours</h3><p className="rc-hint">Percentages are of total flour. The first flour balances the rest to 100.</p>
-                {(editingDraft.flours || []).map((f, idx) => (
-                  <div className="ing-row" key={f.id}>
-                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => patchEditFlour(idx, { name: v })} placeholder={"Flour " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} />
-                    {idx === 0
-                      ? <div className="ing-pct main"><b>main</b><span>{Math.max(0, 100 - (editingDraft.flours.slice(1).reduce((a, x) => a + (+x.pct || 0), 0)))}</span><em>%</em></div>
-                      : <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => patchEditFlour(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>}
-                    {idx === 0 ? <span className="ing-x ph" /> : <button className="ing-x" onClick={() => removeEditFlour(idx)}>×</button>}
-                  </div>
-                ))}
-                    <button className="bl-add" data-f="add-flour" onClick={addEditFlour}>+ Add flour</button>
-                    <div className="rc-chip ok" data-k="flourcheck">✓ Adds up to 100%</div>
-                  </section>
-                  <section className="rc-card" data-k="rc-water"><h3>Water and salt</h3>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Water %</label><input type="number" min="0" value={editingDraft.water || 0} onChange={(e) => patchEdit({ water: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Salt %</label><input type="number" min="0" value={editingDraft.salt || 0} onChange={(e) => patchEdit({ salt: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                <div className="bl-bass">
-                  <label className="bl-bass-tog"><input type="checkbox" checked={!!editingDraft.bassinage} onChange={(e) => patchEdit({ bassinage: e.target.checked })} /><span>Bassinage — hold water back, work in after gluten development</span></label>
-                  {editingDraft.bassinage && (
-                    <span className="bl-bass-pct"><input type="number" min="0" max="50" step="0.5" value={editingDraft.bassinagePct ?? 8} onChange={(e) => patchEdit({ bassinagePct: Math.max(0, Math.min(50, Number(e.target.value) || 0)) })} /><em>% of water held back</em></span>
-                  )}
-                  {editingDraft.bassinage && (() => {
-                    const wAll = +editingDraft.water || 0, scx = scaldInfo(editingDraft), sw = (scx.on && scx.isWater) ? scx.S : 0, w = Math.max(0, wAll - sw), bp = Math.max(0, Math.min(50, +(editingDraft.bassinagePct ?? 8) || 0)), bw = w * bp / 100;
-                    return <div className="bl-bass-read">main {Math.round((w - bw) * 10) / 10}% · bassinage {Math.round(bw * 10) / 10}%{sw > 0 ? " · scald " + Math.round(sw * 10) / 10 + "%" : ""} · total still {Math.round(wAll * 10) / 10}%</div>;
-                  })()}
-                </div>
-                <div className="bl-subhead">Liquids <span className="bl-sub-note">milk 88% · egg 75% · cream 60% · tangzhong liquid counts too</span></div>
-                {(editingDraft.liquids || []).map((l, idx) => (
-                  <div className="liq-row" key={l.id}>
-                    <IngredientInput className="ing-name" value={l.name} onCommit={(v) => patchEditLiq(idx, { name: v })} placeholder="Milk / egg / tangzhong liquid" ingredients={ingOptions} onNewName={ensurePantryIng} kind="liquid" />
-                    <div className="liq-cell"><input type="number" min="0" value={l.pct} onChange={(e) => patchEditLiq(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
-                    <div className="liq-cell"><input type="number" min="0" max="100" value={l.factor} onChange={(e) => patchEditLiq(idx, { factor: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
-                    <span className="when-end">
-                      <WhenSelect kind="liquid" value={isScaldLiquid(editingDraft, l) ? "scald" : cleanWhen(l.when)} def="autolyse" onChange={(v) => setEditingDraft((d) => (d ? applyLiqWhen(d, idx, v) : d))} />
-                      <button className="ing-x" onClick={() => removeEditLiq(idx)}>×</button>
-                    </span>
-                  </div>
-                ))}
-                <button className="bl-add" onClick={addEditLiq}>+ Liquid</button>
-                <HydrationLine t={editingDraft} onSetWater={(w) => patchEdit({ water: w })} />
-                <ScaldEditor t={editingDraft} onPatch={patchEdit} />
-                  </section>
-                </div>
-                <div className="rc-col">
-                  <section className="rc-card" data-k="rc-levain"><h3>Levain</h3>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Levain %</label><input type="number" min="0" value={editingDraft.levain || 0} onChange={(e) => patchEdit({ levain: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Hydration %</label><input type="number" min="0" value={editingDraft.levHyd ?? 100} onChange={(e) => patchEdit({ levHyd: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                  </section>
-                  <section className="rc-card" data-k="rc-inc"><h3>Inclusions</h3>
-                {(editingDraft.inclusions || []).map((f, idx) => (
-                  <div className="ing-row" key={f.id}>
-                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => patchEditInc(idx, { name: v })} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
-                    <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => patchEditInc(idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
-                    <button className="ing-x" onClick={() => removeEditInc(idx)}>×</button>
-                    <div className="inc-sub">
-                    <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => patchEditInc(idx, { waterPct: e.target.value === "" ? "" : Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
-                    <span className="when-end">
-                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => patchEditInc(idx, { scaldLiq: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><em>% liquid</em></span>}
-                      <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} onChange={(v) => setEditingDraft((d) => (d ? applyIncWhen(d, idx, v) : d))} />
-                    </span>
-                    </div>
-                  </div>
-                ))}
-                    <button className="bl-add" data-f="add-inclusion" onClick={addEditInc}>+ Add inclusion</button>
-                  </section>
-                  <section className="rc-card" data-k="rc-notes"><h3>Notes</h3>
-                <BufferedInput className="bl-notes-ta" rows={4} value={editingDraft.notes || ""} onCommit={(v) => patchEdit({ notes: v })} placeholder="What happened last time, what to change…" />
-                  </section>
-                  <details className="rc-card rc-more" data-k="rc-more"><summary><h3>More settings</h3><span>Autolyse, bake, levain build</span></summary>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Autolyse (min)</label><input type="number" min="0" value={editingDraft.autolyse ?? 45} onChange={(e) => patchEdit({ autolyse: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Wholesale price / loaf ($)</label><input type="number" min="0" step="0.25" value={editingDraft.price ?? 0} onChange={(e) => patchEdit({ price: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Dough</div>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Target dough temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.ddt ?? DDT_DEFAULT_C))} onChange={(e) => patchEdit({ ddt: uToC(Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Bake</div>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.bakeTemp ?? 245))} onChange={(e) => patchEdit({ bakeTemp: uToC(Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Bake time (min)</label><input type="number" min="1" value={editingDraft.bakeMin ?? 45} onChange={(e) => patchEdit({ bakeMin: Math.max(1, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Steam (min)</label><input type="number" min="0" value={editingDraft.steamMin ?? 20} onChange={(e) => patchEdit({ steamMin: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    </div>
-                    <div className="bl-subhead">Levain build</div>
-                    <div className="bl-re-row">
-                  <div className="bl-field2"><label>Inoculation %</label><input type="number" min="0" value={editingDraft.levInoc ?? 10} onChange={(e) => patchEdit({ levInoc: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Build to peak (h)</label><input type="number" min="0" step="0.25" value={editingDraft.levBuildHrs ?? 5} onChange={(e) => patchEdit({ levBuildHrs: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Ref temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(editingDraft.levRefTemp ?? 24))} onChange={(e) => patchEdit({ levRefTemp: uToC(Number(e.target.value) || 0) })} /></div>
-                    </div>
-                <div className="bl-re-row" data-k="levseed">
-                  {extraStarters.length > 0 && (
-                  <div className="bl-field2" data-k="levstarterpick"><label>Seed starter</label><select data-f="levStarter" value={starterPickId(editingDraft)} onChange={(e) => patchEdit(starterPickPatch(e.target.value))}><option value="">{starter.name} ({starter.refHyd}%)</option>{extraStarters.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.hyd}%)</option>)}</select></div>
-                  )}
-                  <div className="bl-field2"><label>Seed starter hydration % <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={editingDraft.levSeedHyd ?? ""} onChange={(e) => patchEdit({ levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={editingDraft.levSeedName ?? ""} onChange={(e) => patchEdit({ levSeedName: e.target.value })} /></div>
-                </div>
-                <div className="bl-re-row" data-k="levsugar">
-                  <div className="bl-field2"><label>Sugar in levain % <span className="bl-sub-note">of levain flour · on top of the dough's sugar</span></label><input data-f="levSugar" type="number" min="0" step="0.5" value={editingDraft.levSugar ?? 0} onChange={(e) => patchEdit({ levSugar: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                  {(+editingDraft.levSugar || 0) > 0 && <div className="bl-field2"><label>Which sugar</label><IngredientInput className="ing-name" value={editingDraft.levSugarName || ""} placeholder="Granulated sugar" onCommit={(v) => patchEdit({ levSugarName: v })} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" /></div>}
-                </div>
-                  </details>
-                  {aiOn && editingRecipeId && !editingIsRemix && (() => {
-                    const r = coreRecipes.find((x) => x.id === editingRecipeId); if (!r) return null;
-                    return (
-                      <div className="rc-card rc-ai-card" data-k="rc-analyze">
-                        <h3>Analyze</h3>
-                        <div className="brc-ai-row">
-                          <button className="brc-ai-btn ai-btn" disabled={aiState[r.id] && aiState[r.id].loading} onClick={() => runAnalysis(r)}><AiSpark />{aiState[r.id] && aiState[r.id].loading ? "Analyzing…" : "Analyze"}</button>
-                        </div>
-                        {aiState[r.id] && aiState[r.id].error && <div className="brc-ai-err">{aiState[r.id].error}</div>}
-                        {aiState[r.id] && aiState[r.id].result && (() => {
-                          const a = aiState[r.id].result;
-                          if (a.raw && !a.expected && !a.optimizations) return <div className="brc-ai-out"><div className="brc-ai-raw">{a.raw}</div></div>;
-                          return (
-                            <div className="brc-ai-out">
-                              {a.summary && <div className="brc-ai-sum">{a.summary}</div>}
-                              {a.expected && a.expected.length > 0 && <div className="brc-ai-sec"><div className="brc-ai-h">Expected</div>{a.expected.map((x, i) => <div className="brc-ai-li" key={i}>{x}</div>)}</div>}
-                              {a.optimizations && a.optimizations.length > 0 && <div className="brc-ai-sec"><div className="brc-ai-h">Optimize</div>{a.optimizations.map((o, i) => <div className="brc-ai-li" key={i}><b>{o.issue}</b> {o.note}</div>)}</div>}
-                            </div>
-                          );
-                        })()}
-                      </div>);
-                  })()}
-                  {editingRecipeId && !editingIsRemix && (() => {
-                    const r = coreRecipes.find((x) => x.id === editingRecipeId); if (!r) return null;
-                    return (
-                      <section className="rc-card rc-log" data-k="recipestamp">
-                        <div className="rc-log-hd"><h3>Change log</h3>{r.prev ? <button className="brc-revert" data-f="revert-recipe" title="Go back to the version from before the last save" onClick={() => setRevertTarget({ id: r.id, name: r.name })}>↶ Revert</button> : null}</div>
-                        <small className="rc-log-now" data-k="stamptext">{coreStampText(r)}</small>
-                        {(() => {
-                          const L = logEntries(r), row = (en, i) => (
-                            <li key={i} data-k="logentry"><div className="rc-log-when"><b>{({ created: "Created", reverted: "Reverted" }[en.kind] || "Saved")}</b><span>{fmtStamp(en.at)}</span></div>{en.changes && en.changes.length ? <ul>{en.changes.map((c, j) => <li key={j}>{c}</li>)}</ul> : <p className="rc-log-none">No details recorded</p>}</li>);
-                          return L.length ? (<><ol className="rc-log-list">{L.slice(0, 3).map(row)}</ol>{L.length > 3 && <details className="rc-log-more"><summary>Earlier changes ({L.length - 3})</summary><ol className="rc-log-list">{L.slice(3).map((en, i) => row(en, i + 3))}</ol></details>}</>) : <p className="rc-log-none">Changes will be listed here after your next save.</p>;
-                        })()}
-                      </section>);
-                  })()}
-                </div>
-              </div>
+              {renderRecipeForm({ draft: editingDraft, patch: patchEdit, patchFlour: patchEditFlour, addFlour: addEditFlour, removeFlour: removeEditFlour, patchInc: patchEditInc, addInc: addEditInc, removeInc: removeEditInc, patchLiq: patchEditLiq, addLiq: addEditLiq, removeLiq: removeEditLiq, setDraft: setEditingDraft, recipeId: editingRecipeId, isRemix: editingIsRemix })}
               {aiOn && <div className="rc-askai">
               <RecipeAssistPanel
                 draft={editingDraft}
@@ -5119,7 +5135,6 @@ function AppInner() {
                 })()}
                 <div className="bl-rec-top">
                   <div><label>Loaves</label><div className="wrap2"><input className="n" type="number" min="0" inputMode="numeric" value={t.loaves} onChange={(e) => setLoaves(ti, e.target.value)} /><span className="pc">loaves</span></div></div>
-                  <div><label>Loaf weight</label><div className="wrap2"><input className="n" type="number" min="0" inputMode="numeric" value={t.loafWeight} onChange={(e) => setDraft(ti, { loafWeight: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">g</span></div></div>
 
                 </div>
                 {(() => {
@@ -5136,68 +5151,8 @@ function AppInner() {
                   );
                 })()}
 
-                <div className="bl-fixed sh-trio" data-k="shtrio">
-                  <div className="cell"><label>Water</label><div className="wrap"><input type="number" min="0" value={t.water} onChange={(e) => setFixed(ti, "water", e.target.value)} /><span className="pc">%</span></div></div>
-                  <div className="cell"><label>Salt</label><div className="wrap"><input type="number" min="0" value={t.salt} onChange={(e) => setFixed(ti, "salt", e.target.value)} /><span className="pc">%</span></div></div>
-                    <div className="cell"><label>Levain</label><div className="wrap"><input type="number" min="0" value={t.levain} onChange={(e) => setFixed(ti, "levain", e.target.value)} /><span className="pc">%</span></div></div>
-                </div>
-
-                
-                <HydrationLine t={t} onSetWater={(w) => setFixed(ti, "water", w)} />
-<div className="bl-subhead">Inclusions</div>
-                {t.inclusions.length === 0 && <div className="ing-empty">No inclusions</div>}
-                {t.inclusions.map((f, idx) => (
-                  <div className="ing-row" key={f.id}>
-                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => setIncName(ti, idx, v)} placeholder={"Inclusion " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" />
-                    <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => setIncPct(ti, idx, e.target.value)} /><em>%</em></div>
-                    <div className="liq-cell" title="Water content of this inclusion. It counts toward true hydration (butter is about 16%)."><input type="number" min="0" max="100" data-f="inc-water" placeholder={String(incWaterDefault(f.name))} value={f.waterPct ?? ""} onChange={(e) => setIncWater(ti, idx, e.target.value)} /><em>% water</em></div>
-                    <span className="when-end">
-                      {f.when === "scald" && <span className="liq-cell" title="Liquid the item is soaked in, as % of its own weight. It is ADDED on top of the recipe's water (a soaked item holds its soak water, so the dough still needs its own)."><input type="number" min="0" step="10" data-f="inc-scaldliq" value={f.scaldLiq ?? 200} onChange={(e) => setIncScaldLiq(ti, idx, e.target.value)} /><em>% liquid</em></span>}
-                      <WhenSelect kind="inclusion" value={cleanIncWhen(f.when)} def={defaultWhen("inclusion", f.name, groupOf)} folds={Math.floor(+params.folds || 0)} onChange={(v) => setIncWhen(ti, idx, v)} />
-                      <button className="ing-x" title="Remove inclusion" onClick={() => removeInc(ti, idx)}>×</button>
-                    </span>
-                  </div>
-                ))}
-                <button className="bl-add" onClick={() => addInc(ti)}>+ Inclusion</button>
-
-                
-                <details className="bl-adv" data-k="sheetadv"><summary>Scald and levain overrides <span>Advanced · flours, levain, liquids, scald, bake dates, container</span></summary>
-                <div className="bl-rec-top two sh-auto"><div><label>Autolyse</label><div className="wrap2"><input className="n" data-f="autolyse" type="number" min="0" inputMode="numeric" value={t.autolyse ?? 45} onChange={(e) => setDraft(ti, { autolyse: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">min</span></div></div></div>
-<div className="bl-subhead">Flours · main flour balances to 100%</div>
-                {t.flours.map((f, idx) => (
-                  <div className="ing-row" key={f.id}>
-                    <IngredientInput className="ing-name" value={f.name} onCommit={(v) => setFlourName(ti, idx, v)} placeholder={"Flour " + (idx + 1)} ingredients={ingOptions} onNewName={ensurePantryIng} />
-                    {idx === 0
-                      ? <div className="ing-pct main"><b>main</b><span>{mainPct(t)}</span><em>%</em></div>
-                      : <div className="ing-pct"><input type="number" min="0" value={f.pct} onChange={(e) => setFlourPct(ti, idx, e.target.value)} /><em>%</em></div>}
-                    {idx === 0 ? <span className="ing-x ph" /> : <button className="ing-x" title="Remove flour" onClick={() => removeFlour(ti, idx)}>×</button>}
-                  </div>
-                ))}
-                <button className="bl-add" onClick={() => addFlour(ti)}>+ Flour</button>
-
-                <div className="bl-subhead bl-lev-sh">Levain <span className="bl-lev-starter">◆ {t.levSeedName || starter.name}</span></div>
-                <div className="bl-lev-section">
-                  <div className="bl-fixed">
-                    <div className="cell"><label>Hydration</label><div className="wrap"><input type="number" min="0" value={t.levHyd ?? 80} onChange={(e) => setDraft(ti, { levHyd: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
-                    <div className="cell"><label>Inoculation</label><div className="wrap"><input type="number" min="0" value={t.levInoc ?? 10} onChange={(e) => setDraft(ti, { levInoc: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
-                  </div>
-                  <div className="bl-lev-grid">
-                    <div className="bl-field2"><label>Build to peak (h)</label><input type="number" min="0" step="0.25" value={t.levBuildHrs ?? 5} onChange={(e) => setDraft(ti, { levBuildHrs: Math.max(0, Number(e.target.value) || 0) })} /></div>
-                    <div className="bl-field2"><label>Ref temp (°{tempUnit})</label><input type="number" value={Math.round(cToU(t.levRefTemp ?? 24))} onChange={(e) => setDraft(ti, { levRefTemp: uToC(Number(e.target.value) || 0) })} /></div>
-                    <div className="bl-field2"><label>Whole grain in levain</label><div className="wrap2"><input type="number" min="0" value={t.levWhole ?? 0} onChange={(e) => setDraft(ti, { levWhole: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
-                  </div>
-                  <div className="bl-lev-grid" data-k="levseed">
-                    {extraStarters.length > 0 && (
-                  <div className="bl-field2" data-k="levstarterpick"><label>Seed starter</label><select data-f="levStarter" value={starterPickId(t)} onChange={(e) => setDraft(ti, starterPickPatch(e.target.value))}><option value="">{starter.name} ({starter.refHyd}%)</option>{extraStarters.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.hyd}%)</option>)}</select></div>
-                    )}
-                    <div className="bl-field2"><label>Seed starter hydration <span className="bl-sub-note">blank = {starter.name} ({starter.refHyd}%)</span></label><div className="wrap2"><input data-f="levSeedHyd" type="number" min="0" placeholder={String(starter.refHyd)} value={t.levSeedHyd ?? ""} onChange={(e) => setDraft(ti, { levSeedHyd: e.target.value === "" ? "" : Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
-                    <div className="bl-field2"><label>Seed starter name</label><input data-f="levSeedName" type="text" placeholder={starter.name} value={t.levSeedName ?? ""} onChange={(e) => setDraft(ti, { levSeedName: e.target.value })} /></div>
-                  </div>
-                  <div className="bl-lev-sugar" data-k="levsugar">
-                    <div className="bl-field2"><label>Sugar in levain <span className="bl-sub-note">% of levain flour · on top of the dough's sugar</span></label><div className="wrap2"><input data-f="levSugar" type="number" min="0" step="0.5" value={t.levSugar ?? 0} onChange={(e) => setDraft(ti, { levSugar: Math.max(0, Number(e.target.value) || 0) })} /><span className="pc">%</span></div></div>
-                    {(+t.levSugar || 0) > 0 && <div className="bl-field2"><label>Which sugar</label><IngredientInput className="ing-name" value={t.levSugarName || ""} placeholder="Granulated sugar" onCommit={(v) => setDraft(ti, { levSugarName: v })} ingredients={ingOptions} onNewName={ensurePantryIng} kind="inclusion" /></div>}
-                  </div>
-                  {(() => {
+                <div className="sh-form bl-recipe-editor rc-editor">
+{renderRecipeForm({ draft: slots[ti].draft, patch: (pp) => setDraft(ti, pp), patchFlour: (idx, pp) => patchDraft(ti, (d) => { const f = [...d.flours]; f[idx] = { ...f[idx], ...pp }; return { ...d, flours: f }; }), addFlour: () => addFlour(ti), removeFlour: (idx) => removeFlour(ti, idx), patchInc: (idx, pp) => patchDraft(ti, (d) => { const f = [...d.inclusions]; f[idx] = { ...f[idx], ...pp }; return { ...d, inclusions: f }; }), addInc: () => addInc(ti), removeInc: (idx) => removeInc(ti, idx), patchLiq: (idx, pp) => setLiq(ti, idx, pp), addLiq: () => addLiq(ti), removeLiq: (idx) => removeLiq(ti, idx), setDraft: (fn) => patchDraft(ti, (d) => fn(d) || d), recipeId: null, isRemix: false, folds: Math.floor(+params.folds || 0), scaldBuf: { on: !!t.scaldBuf, pct: t.scaldBufPct ?? SCALD_BUF_DEFAULT, onToggle: () => patchSlot(ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf })), onPct: (v) => patchSlot(ti, (sl) => ({ ...sl, scaldBufPct: v })) }, levExtra: (() => {
                     const bks = levBuildsFor(ti); if (!bks.length || !((+t.levain || 0) > 0)) return null;
                     const nOn = bks.filter((bd) => bd.buffered).length, all = nOn === bks.length;
                     const shared = bks.some((bd) => bd.items.some((x) => plan.list[x.gi] && plan.list[x.gi].ti !== ti));
@@ -5210,27 +5165,10 @@ function AppInner() {
                         <span className="lev-buf-note" data-k="levbufnote">Builds {fmtG(totalG)} g levain{nOn > 0 ? " incl. +" + (bks.find((bd) => bd.buffered) || {}).bufPct + "%" : ""}{shared ? " · shared build" : ""}{nOn > 0 && !all ? " · only some builds buffered (see Levain tab)" : ""}</span>
                       </div>
                     );
-                  })()}
-                  <div className="bl-lev-exp"><label>Levain flour / experiment note</label><BufferedInput className="bl-lev-expnote" value={t.levExpNote || ""} onCommit={(v) => setDraft(ti, { levExpNote: v })} placeholder="e.g. straight bread flour · or 5% rye pre-ferment" /></div>
-                  <div className="bl-lev-hint">Timing, water temp and the build recipe are computed on the <b>Levain</b> tab from this recipe's build-to-peak baseline and {starter.name}'s temperature and inoculation calibration.</div>
-                </div>
-                <div className="bl-subhead" data-k="liquids">Liquids <span className="bl-sub-note">milk 88% · egg 75% · cream 60% · tangzhong liquid counts too</span></div>
-                {(t.liquids || []).length === 0 && <div className="ing-empty">No liquids besides water</div>}
-                {(t.liquids || []).map((l, idx) => (
-                  <div className="liq-row" data-k="liq-row" key={l.id}>
-                    <IngredientInput className="ing-name" value={l.name} onCommit={(v) => setLiq(ti, idx, { name: v })} placeholder="Milk / egg / tangzhong liquid" ingredients={ingOptions} onNewName={ensurePantryIng} kind="liquid" />
-                    <div className="liq-cell"><input type="number" min="0" data-f="liq-pct" value={l.pct} onChange={(e) => setLiq(ti, idx, { pct: Math.max(0, Number(e.target.value) || 0) })} /><em>%</em></div>
-                    <div className="liq-cell"><input type="number" min="0" max="100" data-f="liq-factor" value={l.factor} onChange={(e) => setLiq(ti, idx, { factor: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })} /><em>% water</em></div>
-                    <span className="when-end">
-                      <WhenSelect kind="liquid" value={isScaldLiquid(t, l) ? "scald" : cleanWhen(l.when)} def="autolyse" folds={Math.floor(+params.folds || 0)} onChange={(v) => patchDraft(ti, (d) => applyLiqWhen(d, idx, v))} />
-                      <button className="ing-x" title="Remove liquid" onClick={() => removeLiq(ti, idx)}>×</button>
-                    </span>
-                  </div>
-                ))}
-                <button className="bl-add" data-f="add-liq" onClick={() => addLiq(ti)}>+ Liquid</button>
-                <ScaldEditor t={t} onPatch={(p) => setDraft(ti, p)} buf={{ on: !!t.scaldBuf, pct: t.scaldBufPct ?? SCALD_BUF_DEFAULT, onToggle: () => patchSlot(ti, (sl) => ({ ...sl, scaldBuf: !sl.scaldBuf })), onPct: (v) => patchSlot(ti, (sl) => ({ ...sl, scaldBufPct: v })) }} />
-
-                <div className="bl-rec-sessions">
+                  })() })}
+</div>
+<section className="rc-card sh-runcard" data-k="sheetrun"><h3>This run</h3>
+<div className="bl-rec-sessions">
                   {(slots[ti].sessions || []).map((sess, si) => {
                     const lv = sessionLoaves(slots[ti], si);
                     const isMain = si === 0;
@@ -5262,24 +5200,8 @@ function AppInner() {
                     </div>
                   </div>
                 )}
-
-                <div className="bl-subhead">Proofing container</div>
-                <div className="bl-shape" data-k="container">
-                  {PROOF_CONTAINERS.map((c) => <button key={c.key} data-f={"container-" + c.key} className={"shp" + (proofInfo(t.shape).key === c.key ? " on" : "")} onClick={() => setDraft(ti, { shape: c.key })}>{c.label}</button>)}
-                </div>
-
-                <div className="bl-typesum">
-                  {sm.loaves > 0 ? (<>
-                    <b>{sm.loaves}</b> loaves × <b>{sm.W}g</b> = <b>{fmtKg(sm.totalDough)}</b> dough → {sm.impossible
-                      ? <span className="bl-warn">loaf heavier than batch cap — raise capacity</span>
-                      : <><b>{sm.batchCount}</b> {sm.batchCount === 1 ? "batch" : "batches"} ({sm.sizes.join(", ")} loaves)</>}
-                    {sm.floursOver && <div className="bl-warn">⚠ other flours exceed 100% — main flour pinned at 0%</div>}
-                  </>) : <span style={{ opacity: .6 }}>0 loaves — type inactive</span>}
-                </div>
-                <button className="bl-remix-btn" onClick={() => remixRecipe(ti)} title="Save current adjustments as a dated remix in the Recipe Builder">Remix →</button>
-              
-                </details>
-                </div></div>
+</section>
+</div></div>
                 <div className="bl-sheet-ft">
                   <button className="bl-sheet-rm" data-f="sheet-remove" onClick={() => { removeSlot(ti); setSheetTi(null); }}>Remove from run</button>
                   <button className="bl-sheet-done" onClick={() => setSheetTi(null)}>Done</button>
