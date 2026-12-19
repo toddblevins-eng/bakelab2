@@ -1993,7 +1993,7 @@ const levKeysOf = (c, N) => {
 const levKeysToSave = (k) => { const n = {}; k.forEach((v, g) => { if (v) n[g] = v; }); return n; };
 // The levain flour blend, in parts: 8 bread : 1 whole wheat : 1 rye. Shown as separate rows on the Levain tab (the sweet/enriched levain stays one flour).
 const LEV_FLOUR_MIX = [{ name: "Bread flour", p: 8 }, { name: "Whole wheat", p: 1 }, { name: "Rye", p: 1 }];
-const BUILD_ID = "2026-12-13 z66"; // bump on every delivery: it is shown in the header so the running build is never a guess
+const BUILD_ID = "2026-12-18 z69"; // bump on every delivery: it is shown in the header so the running build is never a guess
 const scaldBufFactor = (t) => (t && t.scaldBuf ? 1 + Math.max(0, +t.scaldBufPct || 0) / 100 : 1);
 // Buffer factor for one ingredient line: the scald flour, the scald liquid and anything soaked in the scald. Water (scw) is only buffered where the sheet lists it (withWater).
 const scaldBufFor = (t, key, withWater) => {
@@ -2126,6 +2126,21 @@ const normSheetUrl = (u) => {
   return u;
 };
 const orderTally = (orders) => { const t = {}; (orders || []).forEach((o) => { const q = Math.max(0, Math.floor(+o.qty || 0)); if (o.bread && q > 0) t[o.bread] = (t[o.bread] || 0) + q; }); return t; };
+// Bake day = delivery day. A recipe that has orders (each with a delivery day) bakes on exactly the days it is delivered, with that day's loaves.
+const orderDriven = (sl, i, orders) => { const k = slotKeyOf(sl, i); const mine = (orders || []).filter((o) => o.bread === k && Math.floor(+o.qty || 0) > 0); return mine.length > 0 && mine.every((o) => !!o.day); };
+const syncSessionsFromOrders = (slots, orders) => {
+  let changed = false;
+  const out = slots.map((sl, i) => {
+    if (!orderDriven(sl, i, orders)) return sl;
+    const k = slotKeyOf(sl, i), m = {};
+    (orders || []).forEach((o) => { const q = Math.max(0, Math.floor(+o.qty || 0)); if (o.bread === k && q > 0) m[o.day] = (m[o.day] || 0) + q; });
+    const old = sl.sessions || [];
+    const sessions = Object.keys(m).sort().map((d) => { const ex = old.find((x) => x.date === d); return { id: ex ? ex.id : uid(), date: d, loaves: m[d] }; });
+    if (sessions.length === old.length && sessions.every((x, j) => x.id === old[j].id && x.date === old[j].date && x.loaves === (+old[j].loaves || 0))) return sl;
+    changed = true; return { ...sl, sessions };
+  });
+  return changed ? out : slots;
+};
 // Oven loads for each delivery day. Orders are taken earliest delivery first and loaves are poured into loads in that order, mixing breads freely, so each load
 // is full (the oven's loaves per load) except the last, and one customer's bread is all baked before the next customer's. A load that mixes breads bakes for the longest time. The clock then runs BACKWARDS from "final bake out by": the last load comes out at that time, each earlier load
 // ends one recovery before the next one goes in, and the oven goes on one preheat before the first load.
@@ -2429,7 +2444,7 @@ function AppInner() {
   const [feedMode, setFeedMode] = useState("auto");
   const [levComb, setLevComb] = useState({});
   const [remCfg, setRemCfg] = useState({ on: true, notify: false, saved: [] }), [remDone, setRemDone] = useState({}), [fsLog, setFsLog] = useState(null), [nowTick, setNowTick] = useState(() => Date.now()), [remTimes, setRemTimes] = useState(null);
-  const [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
+  const [ordSort, setOrdSort] = useState("entry"), [, setOrdBump] = useState(0), ordFreeze = useRef(false), ordSeq = useRef([]), [recSort, setRecSort] = useState("newest"), [customers, setCustomers] = useState([]), [orderTyped, setOrderTyped] = useState({});
   const [orderSheet, setOrderSheet] = useState({ url: "", stores: {}, rot: {} }), [ordFetch, setOrdFetch] = useState({ busy: false, err: "", prev: null });
   const [orders, setOrders] = useState([]), [bakeOutBy, setBakeOutBy] = useState("07:00"), [orderSheetOpen, setOrderSheetOpen] = useState(false);
   const [aiAsstOpen, setAiAsstOpen] = useState(false); // recipe editor: the Claude panel under the form
@@ -3065,10 +3080,11 @@ function AppInner() {
     remDue.forEach((r) => { if (seen[r.key]) return; seen[r.key] = nowTick; changed = true; if (nowTick - r.due < 6 * 3600000) { try { new Notification(r.title, { body: (r.runName ? r.runName + " · " : "") + "due " + remWhen(r.due, nowTick), tag: r.key }); } catch (e) {} } });
     if (changed) { const cut = nowTick - 7 * 86400000; Object.keys(seen).forEach((k) => { if (seen[k] < cut) delete seen[k]; }); try { localStorage.setItem("bakelab-rem-seen", JSON.stringify(seen)); } catch (e) {} }
   }, [loaded, remCfg.on, remCfg.notify, remDue, nowTick]);
+  useEffect(() => { if (!loaded || view !== "editor") return; setSlots((ss) => syncSessionsFromOrders(ss, orders)); }, [loaded, view, orders, slots]);
   const commitOrders = (fn) => {
     const next = typeof fn === "function" ? fn(orders) : fn, was = orderTally(orders), now = orderTally(next);
     setOrders(next);
-    setSlots((ss) => ss.map((sl, i) => { const k = slotKeyOf(sl, i); if (k in now) return sl.loaves === now[k] ? sl : { ...sl, loaves: now[k] }; if (k in was) return sl.loaves === 0 ? sl : { ...sl, loaves: 0 }; return sl; }));
+    setSlots((ss) => syncSessionsFromOrders(ss.map((sl, i) => { const k = slotKeyOf(sl, i); if (k in now) return sl.loaves === now[k] ? sl : { ...sl, loaves: now[k] }; if (k in was) return sl.loaves === 0 ? sl : { ...sl, loaves: 0 }; return sl; }), next));
   };
   // ---- fetch the week's orders from the published sheet (button only) ----
   const fetchOrderSheet = async () => {
@@ -3262,8 +3278,13 @@ function AppInner() {
   // setting one card's order swaps with whoever currently holds that slot — keeps a clean 1..N permutation
   const setMixOrder = (ti, v) => setSlots((ss) => { const cur = ss[ti].mixOrder; return ss.map((s, i) => (i === ti ? { ...s, mixOrder: v } : (s.mixOrder === v ? { ...s, mixOrder: cur } : s))); });
   const setBakeOrder = (ti, v) => setSlots((ss) => { const cur = ss[ti].bakeOrder; return ss.map((s, i) => (i === ti ? { ...s, bakeOrder: v } : (s.bakeOrder === v ? { ...s, bakeOrder: cur } : s))); });
-  const addSlot = () => setSlots((ss) => normalizeOrders([...ss, { loaves: 50, mixOrder: ss.length + 1, bakeOrder: ss.length + 1, draft: blankRecipe() }]));
-  const removeSlot = (ti) => setSlots((ss) => normalizeOrders(ss.filter((_, i) => i !== ti)));
+  const addSlot = () => setSlots((ss) => normalizeOrders([...ss, { loaves: 50, mixOrder: ss.length + 1, bakeOrder: ss.length + 1, draft: blankRecipe(), sessions: [{ id: uid(), date: addDaysISO(dayDate || todayISO(), 1), loaves: 0 }] }]));
+  const removeSlot = (ti) => {
+    // an id-less slot is keyed by its position ("slot1"), so its orders would be inherited by whatever recipe lands in that position next: drop them with it
+    const k = slots[ti] ? slotKeyOf(slots[ti], ti) : null;
+    if (k && /^slot\d+$/.test(k)) setOrders((os) => os.filter((o) => o.bread !== k));
+    setSlots((ss) => normalizeOrders(ss.filter((_, i) => i !== ti)));
+  };
   const patchDraft = (ti, fn) => patchSlot(ti, (s) => ({ ...s, draft: fn(s.draft) }));
   const renameDraft = (ti, name) => patchDraft(ti, (d) => ({ ...d, name }));
   const renameDay = (id, name) => { if (id === currentDayId) setDayName(name); setDays((ds) => { const nd = ds.map((d) => (d.id === id ? { ...d, name, updatedAt: Date.now() } : d)); persist(DAYS_KEY, nd); return nd; }); };
@@ -3610,6 +3631,48 @@ function AppInner() {
               </div>
   </>);
 
+  // Bake days for one recipe: one row per bake session. Shared by the Plan row and the Edit recipe sheet.
+  const renderBakeDays = (ti) => {
+    const t = types[ti]; if (!t) return null;
+    const ss = slots[ti].sessions || [];
+    if (orderDriven(slots[ti], ti, orders)) {
+      return (
+        <div className="bl-rec-sessions" data-k="bakedays" data-from="orders">
+          {ss.map((sess) => (
+            <div className="bl-sess-row" key={sess.id}>
+              <span className="ss-no">Bake + deliver</span>
+              <b className="ss-fixed" data-k="bakeday-fixed">{fmtBakeDay(sess.date)}</b>
+              <span className="ss-lv-auto">{sess.loaves} loaves</span>
+            </div>
+          ))}
+          <p className="ss-from">Bake day is the delivery day. Change it in the Orders tab.</p>
+        </div>
+      );
+    }
+    return (
+      <div className="bl-rec-sessions" data-k="bakedays">
+        {ss.map((sess, si) => {
+          const lv = sessionLoaves(slots[ti], si);
+          const isMain = si === 0;
+          const over = ss.slice(1).reduce((a, x) => a + Math.max(0, +(x.loaves) || 0), 0) > t.loaves;
+          return (
+            <div className={"bl-sess-row" + (isMain && over ? " over" : "")} key={sess.id}>
+              <span className="ss-no">{ss.length > 1 ? "Bake day " + (si + 1) : "Bake day"}</span>
+              <input type="date" data-f="bake-date" aria-label={"Bake day " + (si + 1)} value={sess.date || todayISO()} onChange={(e) => setSlotSessionDate(ti, si, e.target.value)} />
+              {isMain
+                ? <span className="ss-lv-auto" title="Gets whatever the other bake days don't">{lv} loaves</span>
+                : <><input className="n ss-lv" type="number" min="0" aria-label="Loaves for this bake day" value={sess.loaves || 0} onChange={(e) => setSlotSessionLoaves(ti, si, e.target.value)} /><span className="ss-lvu">loaves</span><button className="ing-x" aria-label="Remove bake day" onClick={() => removeSlotSession(ti, si)}>×</button></>
+              }
+            </div>
+          );
+        })}
+        <button className="bl-addrow" data-f="add-bake-day" onClick={() => addSlotSession(ti)}>+ Bake day</button>
+      </div>
+    );
+  };
+
+  const bakeDates = [...new Set(slots.flatMap((x) => (x.sessions || []).map((y) => y.date)).filter(Boolean))].sort();
+  const fmtBakeDay = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
   const dest = view === "editor" ? "plan" : homeTab === "today" ? "today" : homeTab === "shop" ? "shop" : homeTab === "bakedays" ? "plan" : "library";
 
   return (
@@ -5065,6 +5128,20 @@ function AppInner() {
         :is(.bl-root,.bl-sheet-ov,.lpu-ov):is(.bl-root,.bl-sheet-ov,.lpu-ov) .dtc-inwrap input:not([data-a]):not([data-b]){padding-right:40px;text-align:right}
         @media (max-width:600px){ .bl-root.bl-root .bl-home-tabs button{padding:0;letter-spacing:-.02em} .bl-root.bl-root .bl-home-tabs{padding:2px} }
         .bl-root.bl-root .eq-del.armed{background:var(--alert);border-color:var(--alert);color:var(--on-ink);text-decoration:none}
+        /* -- bake days on the Plan tab -- */
+        .bl-root.bl-root .rr-bake{margin-top:12px}
+        .bl-root.bl-root .rr-bake .bl-rec-sessions{margin-top:0;padding-top:12px}
+        .bl-root.bl-root .bl-runsum{grid-template-columns:repeat(3,minmax(0,1fr))}
+        @media (max-width:600px){.bl-root.bl-root .bl-runsum{grid-template-columns:repeat(2,minmax(0,1fr))}.bl-root.bl-root .bl-runsum>div:last-child{grid-column:1/-1}}
+        .bl-root.bl-root .bl-sess-row{gap:12px;padding:4px 0}
+        .bl-root.bl-root .bl-sess-row .ss-no{font-family:'Hanken Grotesk',system-ui,sans-serif;font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--crust);min-width:92px}
+        .bl-root.bl-root .bl-sess-row .ss-lv-auto,.bl-root.bl-root .bl-sess-row .ss-lvu{font-size:16px;font-weight:700;color:var(--ink)}
+        .bl-root.bl-root .bl-sess-row input[type=date]{font-size:16px;padding:0 14px}
+        .bl-root.bl-root .bl-sess-row .ss-fixed{font-size:16px;font-weight:700;color:var(--ink);min-height:44px;display:inline-flex;align-items:center}
+        .bl-root.bl-root .ss-from{margin:4px 0 0;font-size:14px;color:var(--ink2)}
+        .bl-root.bl-root .ord-sort{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+        .bl-root.bl-root .ord-sort-l{font-size:14px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--ink2);margin-right:4px}
+        @media (max-width:520px){.bl-root.bl-root .ord-sort{gap:4px}.bl-root.bl-root .ord-sort-l{display:none}.bl-root.bl-root .ord-sort .pt-chip{padding:0 12px;font-size:14px}.bl-root.bl-root .bl-field.ord-d input[type=date]{padding:0 8px !important;font-size:14px !important}}
 `}</style>
 
       {view === "home" && (
@@ -5228,6 +5305,7 @@ function AppInner() {
         <div className="bl-runsum" data-k="runsum">
           <div><span>Total this run</span><b>{types.reduce((a, x) => a + (+x.loaves || 0), 0)} loaves</b></div>
           <div><span>Mix starts</span><b>{fmtClock(startMin)}</b></div>
+          <div data-k="bakesum"><span>{bakeDates.length > 1 ? "Bake days" : "Bake day"}</span><b>{bakeDates.length === 0 ? "Not set" : bakeDates.length === 1 ? fmtBakeDay(bakeDates[0]) : fmtBakeDay(bakeDates[0]) + " + " + (bakeDates.length - 1) + " more"}</b></div>
         </div>
         <p className="eb bl-eb-sec">RECIPES IN THIS RUN</p>
         <div className="bl-runrows">
@@ -5250,6 +5328,7 @@ function AppInner() {
                     ? <button className="rr-trash sure" data-f="rr-trash-sure" aria-label={"Confirm remove " + (t.name || "recipe")} onClick={() => { setRmConfirm(null); removeSlot(ti); }}>Remove?</button>
                     : <button className="rr-trash" data-f="rr-trash" aria-label={"Remove " + (t.name || "recipe") + " from this run"} onClick={() => { setRmConfirm(ti); setTimeout(() => setRmConfirm((c) => (c === ti ? null : c)), 4000); }}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/></svg></button>}
                 </div>
+                <div className="rr-bake">{renderBakeDays(ti)}</div>
               </div>
             );
           })}
@@ -5324,24 +5403,7 @@ function AppInner() {
                   })() })}
 </div>
 <section className="rc-card sh-runcard" data-k="sheetrun"><h3>This run</h3>
-<div className="bl-rec-sessions">
-                  {(slots[ti].sessions || []).map((sess, si) => {
-                    const lv = sessionLoaves(slots[ti], si);
-                    const isMain = si === 0;
-                    const over = (slots[ti].sessions || []).slice(1).reduce((a, s) => a + Math.max(0, +(s.loaves) || 0), 0) > t.loaves;
-                    return (
-                      <div className={"bl-sess-row" + (isMain && over ? " over" : "")} key={sess.id}>
-                        <span className="ss-no">Bake {si + 1}{isMain ? " ←" : ""}</span>
-                        <input type="date" value={sess.date || todayISO()} onChange={(e) => setSlotSessionDate(ti, si, e.target.value)} />
-                        {isMain
-                          ? <span className="ss-lv-auto">{lv} loaves</span>
-                          : <><input className="n ss-lv" type="number" min="0" value={sess.loaves || 0} onChange={(e) => setSlotSessionLoaves(ti, si, e.target.value)} /><span className="ss-lvu">loaves</span><button className="ing-x" onClick={() => removeSlotSession(ti, si)}>×</button></>
-                        }
-                      </div>
-                    );
-                  })}
-                  <button className="bl-addrow" onClick={() => addSlotSession(ti)}>+ Bake session</button>
-                </div>
+{renderBakeDays(ti)}
                 {types.length > 1 && (
                   <div className="bl-orders">
                     <div><label>Mix order</label>
@@ -5487,8 +5549,20 @@ function AppInner() {
         const tally = orderTally(orders), custs = Array.from(new Set(orders.map((o) => (o.customer || "").trim()).filter(Boolean)));
         const [ordTyped, setOrdTyped] = [orderTyped, setOrderTyped];
         const upd = (id, patch) => commitOrders((os) => os.map((o) => (o.id === id ? { ...o, ...patch } : o)));
-        const addOrder = () => commitOrders((os) => { const last = os[os.length - 1]; return [...os, { id: uid(), customer: last ? last.customer : "", bread: last && breads.some((b) => b.key === last.bread) ? last.bread : (breads[0] ? breads[0].key : ""), qty: 0, day: last ? last.day : addDaysISO(dayDate, 1), time: last ? last.time : "" }]; });
+        const addOrder = () => { ordFreeze.current = true; commitOrders((os) => { const last = os[os.length - 1]; return [...os, { id: uid(), customer: last ? last.customer : "", bread: last && breads.some((b) => b.key === last.bread) ? last.bread : (breads[0] ? breads[0].key : ""), qty: 0, day: last ? last.day : addDaysISO(dayDate, 1), time: last ? last.time : "" }]; }); };
         const totalLoaves = Object.values(tally).reduce((a, n) => a + n, 0);
+        // display-only sort. While a row is being edited (or was just added) the rows hold still so they don't jump away mid-typing; they re-sort when focus leaves the list.
+        const bName = (o) => (breads.find((b) => b.key === o.bread) || { name: "" }).name;
+        const cmpS = (a, b) => (a || "").localeCompare(b || "", undefined, { sensitivity: "base", numeric: true });
+        const cmpBlankLast = (a, b, f) => (!a && b ? 1 : a && !b ? -1 : f(a, b));
+        const byDay = (a, b) => cmpBlankLast(a.day, b.day, (x, y) => (x < y ? -1 : x > y ? 1 : 0)), byTime = (a, b) => cmpBlankLast(a.time, b.time, (x, y) => (x < y ? -1 : x > y ? 1 : 0));
+        const byCust = (a, b) => cmpBlankLast((a.customer || "").trim(), (b.customer || "").trim(), cmpS), byBread = (a, b) => cmpS(bName(a), bName(b));
+        const chain = { customer: [byCust, byDay, byTime, byBread], day: [byDay, byTime, byCust, byBread], bread: [byBread, byDay, byTime, byCust] }[ordSort];
+        let shown = orders.slice();
+        if (chain) shown.sort((a, b) => { for (const f of chain) { const r = f(a, b); if (r) return r; } return 0; });
+        if (ordFreeze.current && ordSeq.current.length) { const pos = {}; ordSeq.current.forEach((id, i) => { pos[id] = i; }); shown = orders.slice().sort((a, b) => (a.id in pos ? pos[a.id] : 1e9) - (b.id in pos ? pos[b.id] : 1e9)); }
+        else ordSeq.current = shown.map((o) => o.id);
+        const pickSort = (k) => { ordFreeze.current = false; setOrdSort(k); };
         return (
         <div className="ord" data-k="orders">
           <div className="bl-panel ord-panel">
@@ -5503,8 +5577,12 @@ function AppInner() {
                 </div>}
                 <p className="ord-note">One line per customer, bread and delivery time. The totals below become the loaf counts for this run.</p>
                 <datalist id="ord-custs">{custs.map((c) => <option key={c} value={c} />)}</datalist>
-                <div className="ord-rows" data-k="orderrows">
-                  {orders.map((o) => (
+                {orders.length > 1 && <div className="ord-sort" data-k="ordsort" role="group" aria-label="Sort orders">
+                  <span className="ord-sort-l">Sort</span>
+                  {[["entry", "Entered"], ["customer", "Customer"], ["day", "Day"], ["bread", "Bread"]].map(([k, l]) => <button key={k} className={"pt-chip" + (ordSort === k ? " on" : "")} data-f={"ord-sort-" + k} aria-pressed={ordSort === k} onClick={() => pickSort(k)}>{l}</button>)}
+                </div>}
+                <div className="ord-rows" data-k="orderrows" onFocus={() => { ordFreeze.current = true; }} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { ordFreeze.current = false; setOrdBump((n) => n + 1); } }}>
+                  {shown.map((o) => (
                     <div className="ord-row" key={o.id} data-k="orderrow">
                       <div className="bl-field ord-c"><label>Customer{o.src === "sheet" && <span className="ord-tag">sheet</span>}</label>{customers.length > 0 && !ordTyped[o.id] ? (
                         <select data-f="ordCust" value={o.customer} onChange={(e) => { const v = e.target.value; if (v === "__other") { setOrdTyped((t) => ({ ...t, [o.id]: true })); return; } const c = findCust(customers, v); upd(o.id, { customer: v, ...(c && custTime(c, o.day) ? { time: custTime(c, o.day) } : {}) }); }}>
